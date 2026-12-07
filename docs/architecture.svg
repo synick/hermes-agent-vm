@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 650" width="1160" height="650" role="img" aria-labelledby="t d" xmlns:c2pa="http://c2pa.org/manifest">
+  <title id="t">hermes-vm architecture</title>
+  <desc id="d">Hermes runs in a container under rootless Docker inside a hardened VM. Its only link is an isolated
+  network shared with a router VM. The router lets Hermes reach the internet through Fusion's NAT and one forwarded
+  port to a Caddy gateway on the Mac, which passes six Ollama API paths to Ollama on localhost. The router blocks
+  the Mac's own services, your LAN, Tailscale and every private range.</desc>
+  <style>
+    svg { --text:#1f2328; --muted:#59636e; --line:#d0d7de; --mac:#f6f8fa; --vm:#ffffff; --inner:#f6f8fa;
+          --core:#ffffff; --router:#0969da; --routerfill:#ddf4ff; --ok:#1a7f37; --no:#cf222e; --nofill:#ffebe9; }
+    @media (prefers-color-scheme: dark) {
+      svg { --text:#e6edf3; --muted:#9198a1; --line:#3d444d; --mac:#151b23; --vm:#0d1117; --inner:#151b23;
+            --core:#0d1117; --router:#4493f8; --routerfill:#0c2d6b; --ok:#3fb950; --no:#f85149; --nofill:#3c1618; }
+    }
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+           fill: var(--text); font-size: 12px; }
+    .h { font-size: 14px; font-weight: 600; }
+    .hl { font-size: 15px; font-weight: 700; }
+    .m { fill: var(--muted); }
+    .s { font-size: 11.5px; }
+    .c { text-anchor: middle; }
+    .e { text-anchor: end; }
+    .ok { fill: var(--ok); font-weight: 700; }
+    .no { fill: var(--no); font-weight: 700; }
+    .mac { fill: var(--mac); stroke: var(--line); stroke-width: 1.5; }
+    .vm { fill: var(--vm); stroke: var(--line); stroke-width: 1.5; }
+    .inner { fill: var(--inner); stroke: var(--line); stroke-width: 1.2; }
+    .core { fill: var(--core); stroke: var(--line); stroke-width: 1.2; }
+    .router { fill: var(--routerfill); stroke: var(--router); stroke-width: 2; }
+    .box { fill: var(--vm); stroke: var(--line); stroke-width: 1.5; }
+    .blocked { fill: var(--nofill); stroke: var(--no); stroke-width: 1.2; stroke-dasharray: 4 3; }
+    .go { stroke: var(--ok); stroke-width: 2; fill: none; }
+    .stop { stroke: var(--no); stroke-width: 2; fill: none; stroke-dasharray: 6 4; }
+    .gofill { fill: var(--ok); }
+    .xmark { fill: var(--vm); stroke: var(--no); stroke-width: 2; }
+    .xline { stroke: var(--no); stroke-width: 2; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="gofill" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <!-- The Mac -->
+  <rect class="mac" x="20" y="20" width="880" height="610" rx="14"/>
+  <text class="hl" x="40" y="48">Your Mac</text>
+
+  <!-- Hermes VM, rootless Docker, container -->
+  <rect class="vm" x="45" y="70" width="335" height="339" rx="10"/>
+  <text class="h" x="63" y="96">Hermes VM</text>
+  <text class="m" x="63" y="116">Hardened Ubuntu, its own nftables firewall</text>
+  <text class="m" x="63" y="133">No shared folders, clipboard or drag-and-drop</text>
+
+  <rect class="inner" x="63" y="150" width="299" height="241" rx="8"/>
+  <text class="h" x="81" y="175">Rootless Docker</text>
+  <text class="m" x="81" y="194">User hermes: no sudo, no password, no SSH</text>
+  <text class="m" x="81" y="211">No root Docker daemon</text>
+
+  <rect class="core" x="81" y="228" width="263" height="145" rx="8"/>
+  <text class="h" x="99" y="253">Hermes container</text>
+  <text class="m" x="99" y="276">Capabilities dropped (6 added back)</text>
+  <text class="m" x="99" y="296">no-new-privileges</text>
+  <text class="m" x="99" y="316">CPU, memory and PID limits</text>
+  <text class="m" x="99" y="336">Image pinned by digest</text>
+  <text class="m" x="99" y="356">No ports published</text>
+
+  <!-- Isolated network -->
+  <line class="go" x1="380" y1="250" x2="498" y2="250" marker-end="url(#arrow)"/>
+  <text class="s c" x="440" y="240">isolated network</text>
+  <text class="s c m" x="440" y="268">Mac not on it</text>
+
+  <!-- Router VM -->
+  <rect class="router" x="500" y="170" width="200" height="180" rx="10"/>
+  <text class="h" x="518" y="196">Router VM</text>
+  <text class="m s" x="518" y="214">The isolation boundary</text>
+  <text x="518" y="242"><tspan class="ok">✓</tspan> Internet</text>
+  <text x="518" y="264"><tspan class="ok">✓</tspan> Ollama gateway port</text>
+  <text x="518" y="286"><tspan class="no">✕</tspan> The Mac</text>
+  <text x="518" y="308"><tspan class="no">✕</tspan> Your LAN, Tailscale</text>
+  <text x="518" y="330"><tspan class="no">✕</tspan> Any private range</text>
+
+  <!-- Out to the internet -->
+  <line class="go" x1="700" y1="215" x2="738" y2="215" marker-end="url(#arrow)"/>
+  <rect class="box" x="740" y="185" width="140" height="60" rx="8"/>
+  <text class="h c" x="810" y="210">Fusion NAT</text>
+  <text class="m c s" x="810" y="229">vmnet-natd</text>
+  <line class="go" x1="880" y1="215" x2="938" y2="215" marker-end="url(#arrow)"/>
+  <rect class="box" x="940" y="185" width="200" height="60" rx="8"/>
+  <text class="h c" x="1040" y="210">Internet</text>
+  <text class="m c s" x="1040" y="229">outbound only</text>
+
+  <!-- Blocked: the Mac's own services -->
+  <line class="stop" x1="700" y1="315" x2="740" y2="315"/>
+  <circle class="xmark" cx="720" cy="315" r="8"/>
+  <line class="xline" x1="716" y1="311" x2="724" y2="319"/><line class="xline" x1="724" y1="311" x2="716" y2="319"/>
+  <rect class="blocked" x="740" y="285" width="140" height="60" rx="8"/>
+  <text class="h c" x="810" y="310">Mac services</text>
+  <text class="m c s" x="810" y="329">files, SSH, AirPlay</text>
+
+  <!-- Blocked: your LAN -->
+  <path class="stop" d="M680,350 V560 H940"/>
+  <circle class="xmark" cx="810" cy="560" r="8"/>
+  <line class="xline" x1="806" y1="556" x2="814" y2="564"/><line class="xline" x1="814" y1="556" x2="806" y2="564"/>
+  <rect class="blocked" x="940" y="520" width="200" height="80" rx="8"/>
+  <text class="h c" x="1040" y="547">Your LAN</text>
+  <text class="m c s" x="1040" y="566">home router, other devices,</text>
+  <text class="m c s" x="1040" y="583">Tailscale</text>
+
+  <!-- One forwarded port: pf, Caddy, Ollama -->
+  <line class="go" x1="575" y1="350" x2="575" y2="378" marker-end="url(#arrow)"/>
+  <text class="s e m" x="565" y="368">one forwarded port</text>
+  <rect class="box" x="500" y="380" width="150" height="44" rx="22"/>
+  <text class="h c" x="575" y="398">pf firewall</text>
+  <text class="m c s" x="575" y="414">gateway port only</text>
+  <line class="go" x1="575" y1="424" x2="575" y2="453" marker-end="url(#arrow)"/>
+  <rect class="box" x="500" y="455" width="150" height="62" rx="8"/>
+  <text class="h c" x="575" y="480">Caddy gateway</text>
+  <text class="m c s" x="575" y="498">6 Ollama paths allowed</text>
+  <line class="go" x1="500" y1="486" x2="462" y2="486" marker-end="url(#arrow)"/>
+  <rect class="box" x="290" y="455" width="170" height="62" rx="8"/>
+  <text class="h c" x="375" y="480">Ollama</text>
+  <text class="m c s" x="375" y="498">listens on 127.0.0.1 only</text>
+
+  <!-- Legend -->
+  <line class="go" x1="45" y1="580" x2="85" y2="580" marker-end="url(#arrow)"/>
+  <text class="s" x="93" y="584">allowed</text>
+  <line class="stop" x1="160" y1="580" x2="200" y2="580"/>
+  <text class="s" x="208" y="584">blocked</text>
+  <text class="s m" x="45" y="608">Each layer assumes the one inside it may already be compromised.</text>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYToyM2JmODdkMi1mZGNiLTQzNTktYTU1NS01NTkzYWUyODc3NmEAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaCBKmk3vSZSnvYJ9M8qYPvsAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpkMmEyMmU0MC1lYmYyLTQwNDUtYTEyMi1jMDg4OTUxNjc5Y2RscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNo9Su8pqlKSyyMiJgSg8HmJAAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFgg0qMCvcJdGAkyvTdOxOpgbF4OY1GETgT+gGYGviMPSP6kZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaPkgNIAvw2aD+/n+0/EMmaEAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYICg2yyFlu0bHfkMHNKRI8IXt0RNmxWznCNBuO3nVLzPzZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GR1cZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjIzYmY4N2QyLWZkY2ItNDM1OS1hNTU1LTU1OTNhZTI4Nzc2YS9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOmRhYTcwNDFjLWFlMTMtNDBkNC05NzljLTMyNGIzYTFiNjFmZnJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCDSowK9wl0YCTK9N07E6mBsXg5jUYROBP6AZga+Iw9I/qJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggm79wkVlU9wbydYxdnPZlP3FjD1WAw93+pU7elHkJU1OiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFgg7hUOYdmokbenq3SMGqzJd48NbCUL4PFh9+yQqYisggB0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQH6ietCT2eAvBWZfI11xuBJiNaF5zrfKd6SUOVRgpuwTajv6GNIUMF3QDLkjUigtzlhbvDmDUX26qYjgeRSSb10=</c2pa:manifest></metadata></svg>

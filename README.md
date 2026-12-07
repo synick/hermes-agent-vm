@@ -40,6 +40,13 @@ Prompt injection can turn the agent against the machine it runs on. A container 
 and Hermes's own Docker backend doesn't confine the agent process itself. So hermes-vm stacks several layers
 and assumes each one might fail:
 
+<p align="center">
+  <img src="docs/architecture.svg" width="100%" alt="hermes-vm architecture: Hermes runs in a container under rootless Docker inside a hardened VM whose only link is a router VM. The router allows the internet and one forwarded port to the Caddy gateway and Ollama on the Mac, and blocks the Mac's services, your LAN and every private range.">
+</p>
+
+<details>
+<summary>Text version</summary>
+
 ```
 Hermes VM ──[isolated Fusion network: Hermes + router only; the Mac is not on it]── router VM ──[Fusion NAT]── internet
                                                                                         │
@@ -51,6 +58,8 @@ Router VM ── the boundary: internet yes; the Ollama gateway yes; the Mac, yo
       └─ Hermes container ── capabilities dropped, no-new-privileges, resource limits, digest-pinned image
 Your Mac ── pf firewall on the router's uplink: only the gateway port; Caddy allowlists 6 Ollama paths
 ```
+
+</details>
 
 Why a router VM rather than firewall rules on the Mac: VMware Fusion's NAT runs as a userspace helper
 (`vmnet-natd`) that makes the VM's outbound connections itself, so to the Mac's pf they look like the Mac's own
