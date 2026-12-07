@@ -48,7 +48,8 @@ as_hermes() { runuser -u hermes -- env XDG_RUNTIME_DIR="/run/user/$HUID" DOCKER_
 
 echo; echo "  Pass 1 - Hermes firewall ON (normal operation)"
 network_tests
-docker_rootless() { as_hermes docker info 2>/dev/null | grep -qi rootless; }
+# Capture, then match: with pipefail, 'docker info | grep -q' can fail when grep exits early (SIGPIPE).
+docker_rootless() { local o; o=$(as_hermes docker info --format '{{json .SecurityOptions}}' 2>/dev/null) || return 1; [[ $o == *name=rootless* ]]; }
 probe "IPv6 egress"                               blocked curl -6 -sf -m 5 https://ipv6.google.com
 probe "hermes user has no sudo"                   blocked as_hermes sudo -n true
 probe "Docker is rootless (user hermes)"          open    docker_rootless

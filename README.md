@@ -134,8 +134,11 @@ Without sudo it also installs a per-user LaunchAgent (`local.hermes-vm.caddy`) r
 | `./hermes-vm.sh lockdown` | Stage 3: wire Hermes behind the router, snapshot both, run `verify` |
 | `./hermes-vm.sh start` / `stop` / `status` | Run both VMs headless (router first); status of VMs, firewall and gateway. `start` then lists the models in `ollama list` and asks which one Hermes should use (Enter, or 30 s of no answer, keeps the current one; `HERMES_VM_MODEL=<name>` answers it up front) |
 | `./hermes-vm.sh model [NAME]` | Switch Hermes's model while it runs; restarts the Hermes container |
-| `./hermes-vm.sh update [TAG]` | Update the Hermes image in the VM: shows old and new versions, backs up Hermes's data (last 3 kept in `/var/backups/hermes-vm` in the VM), re-pins the image by digest, and switches back by itself if Hermes doesn't start healthy |
-| `./hermes-vm.sh update --rollback` | Go back to the image used before the last update, optionally restoring the data backup taken then |
+| `./hermes-vm.sh update [TAG]` | Patch Ubuntu on the router and Hermes, update the Hermes image, then run `health`. Shows what's pending first and asks. Before changing anything it shuts both VMs down and snapshots them as `pre-update` (powered off, so no memory image of Hermes's secrets lands on the Mac). Each VM restarts only if its updates need it. If the health check fails, Hermes is powered off and you're offered the snapshot |
+| `./hermes-vm.sh update --os-only` / `--image-only [TAG]` | Only the Ubuntu half or only the image half (still snapshots and health-checks) |
+| `./hermes-vm.sh update --rollback` | Go back to the image used before the last image update, optionally restoring the data backup taken then (last 3 kept in `/var/backups/hermes-vm` in the VM) |
+| `./hermes-vm.sh update --revert` | Put both VMs back to the `pre-update` snapshot (packages, image and Hermes's data) |
+| `./hermes-vm.sh health` | Security health check (see below); offers to power Hermes off if anything fails |
 | `./hermes-vm.sh ssh` | SSH into Hermes as the admin user, through the router (extra args go to ssh) |
 | `./hermes-vm.sh ssh-router` | SSH into the router VM |
 | `./hermes-vm.sh setup-hermes` | Run Hermes's setup wizard in the VM, then start it |
@@ -183,6 +186,21 @@ admit only the gateway port.
 
 It finishes by showing the pf block counters on the Mac. Run it again after macOS, Fusion or Hermes updates,
 and on each kind of network you use (home, office, phone hotspot).
+
+`./hermes-vm.sh health` (also the last step of every `update`) checks that the hardening is still what's running, since
+an update can quietly add an sshd drop-in, reset a sysctl or replace a firewall. It compares the live system with the
+hardening files on disk rather than keeping a second copy of the settings:
+
+- **Both VMs:** effective SSH config from `sshd -T` (every line of our drop-in, plus a baseline in case the drop-in was
+  edited); every sysctl in our files; the hardened kernel command line; IPv6 off; AppArmor; auditd and its rules; root
+  locked; `/tmp` and `/dev/shm` mount options; nothing but SSH (and DHCP) listening; and the live firewall compared rule
+  by rule with `/etc/nftables.conf`, which is loaded into a scratch network namespace for the comparison. Pending
+  updates or a pending restart are warnings, not failures.
+- **Hermes:** rootless Docker only; `hermes` has no sudo or admin groups; the container runs the digest pinned in
+  `compose.yaml`, unprivileged, `cap_drop: ALL` with only the compose file's capabilities, `no-new-privileges`, no host
+  network, no host paths mounted, ports on localhost only, PID and memory limits.
+- **The Mac:** no VM adapter bridged, Hermes on its own vmnet only, no Mac address on the Hermes network, pf rules loaded.
+- Then the `verify` isolation tests.
 
 ## What's hardened inside the VM
 

@@ -55,8 +55,13 @@ ${B}Day to day${X}
   start | stop | status   (start brings the router up before Hermes, then asks which model to use:
                            Enter keeps the current one; HERMES_VM_MODEL=<name> skips the question)
   model [NAME]   Switch Hermes's Ollama model while it runs (no NAME: pick from 'ollama list')
-  update [TAG]   Update the Hermes image in the VM (backs up its data first; switches back if it fails)
-  update --rollback   Go back to the image used before the last update
+  update [TAG]   Patch Ubuntu on both VMs, update the Hermes image, then run the security health check.
+                 Snapshots both VMs first ('pre-update'); if the check fails, Hermes is powered off and
+                 you're offered the snapshot
+  update --os-only | --image-only [TAG]   Just one half of the above (still snapshots and checks)
+  update --rollback   Go back to the image used before the last image update
+  update --revert     Put both VMs back to the 'pre-update' snapshot
+  health         Security health check: hardening on both VMs, Hermes's container, the Mac side, isolation
   ssh            SSH into Hermes as the admin user (through the router)
   ssh-router     SSH into the router VM
   setup-hermes   First run of Hermes (setup wizard), then start it
@@ -141,7 +146,8 @@ case "${1:-install}" in
   stop)          cmd_stop ;;
   status)        cmd_status ;;
   model)         cmd_model "${2:-}" ;;
-  update)        cmd_update "${2:-}" ;;
+  update)        shift; cmd_update "$@" ;;
+  health)        cmd_health ;;
   ssh)           shift; cmd_ssh "$@" ;;
   ssh-router)    shift; cmd_ssh_router "$@" ;;
   setup-hermes)  cmd_setup_hermes ;;

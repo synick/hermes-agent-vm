@@ -288,23 +288,29 @@ EOF
   ok "Hermes is running. Watch requests arrive with: ./hermes-vm.sh logs"
 }
 
-cmd_verify() {
-  load_config; _require_vm; ensure_agent_key
-  vm_locked hermes || die "Hermes isn't locked down yet. Run: ./hermes-vm.sh lockdown"
-  { vm_running hermes && vm_running router; } || cmd_start
-  local mac_ip router
+# _isolation_tests : the verify-guest.sh probes plus the Mac's pf counters. Returns the number of failed tests.
+_isolation_tests() {
+  local mac_ip router rc=0
   mac_ip=$(ipconfig getifaddr en0 2>/dev/null || true)
   router=$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}' || true)
   say "Isolation tests (run inside the VM, as root, to simulate a fully compromised guest)"
   info "Pass 1 runs with Hermes's own firewall on. Pass 2 switches it off, so only the router VM stands"
   info "between Hermes and your network; Hermes's firewall is restored automatically afterwards."
-  vm_scp "$REPO/guest/verify-guest.sh" /tmp/hermes-verify.sh
-  local rc=0
+  vm_scp "$REPO/guest/verify-guest.sh" /tmp/hermes-verify.sh || return 1
   vm_sudo "bash /tmp/hermes-verify.sh '$VM_GW' '$LLM_PORT' '$mac_ip' '$router' '$UPLINK_GW'" || rc=$?
   vm_ssh -o BatchMode=yes "rm -f /tmp/hermes-verify.sh" || true
 
   say "Mac firewall counters (blocked packets from the router's network)"
-  sudo pfctl -a "$PF_ANCHOR_NAME" -vs rules 2>/dev/null | awk '/^block/ {rule=$0; getline; print "    " $0 "   <- " rule}' | sed 's/  */ /g'
+  sudo pfctl -a "$PF_ANCHOR_NAME" -vs rules 2>/dev/null | awk '/^block/ {rule=$0; getline; print "    " $0 "   <- " rule}' | sed 's/  */ /g' || true
+  return "$rc"
+}
+
+cmd_verify() {
+  load_config; _require_vm; ensure_agent_key
+  vm_locked hermes || die "Hermes isn't locked down yet. Run: ./hermes-vm.sh lockdown"
+  { vm_running hermes && vm_running router; } || cmd_start
+  local rc=0
+  _isolation_tests || rc=$?
   [ "$rc" -eq 0 ] && ok "All isolation tests passed" || die "$rc test(s) failed - don't add secrets until they pass"
 }
 
