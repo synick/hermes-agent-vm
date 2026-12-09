@@ -151,6 +151,7 @@ Without sudo it also installs a per-user LaunchAgent (`local.hermes-vm.caddy`) r
 | `./hermes-vm.sh health` | Security health check (see below); offers to power Hermes off if anything fails |
 | `./hermes-vm.sh ssh` | SSH into Hermes as the admin user, through the router (extra args go to ssh) |
 | `./hermes-vm.sh ssh-router` | SSH into the router VM |
+| `./hermes-vm.sh dashboard [enable\|disable\|status]` | Open Hermes's web dashboard through an SSH tunnel to a localhost port on the Mac (see below) |
 | `./hermes-vm.sh setup-hermes` | Run Hermes's setup wizard in the VM, then start it |
 | `./hermes-vm.sh verify` | Isolation tests from inside the VM (see below) |
 | `./hermes-vm.sh logs` | Follow the gateway log on the Mac |
@@ -167,6 +168,26 @@ Each VM has a `base` snapshot (Ubuntu installed) and a `provisioned` one (harden
 lockdown, Hermes also has `clean-no-secrets` and the router `clean` (locked down and verified, no keys). To change
 Hermes's size later, run `./hermes-vm.sh configure`; it applies at the next start, container limits included. If you ever suspect Hermes, don't investigate in place: revert to
 `clean-no-secrets` (Fusion > Snapshots) and rotate any keys Hermes held.
+
+## The Hermes dashboard
+
+Hermes has a web dashboard for its config, keys and sessions. It is never exposed to any network: it is published
+only on the VM's own loopback, and you reach it from the Mac through an SSH tunnel (via the router) that itself
+listens only on the Mac's loopback.
+
+```bash
+./hermes-vm.sh dashboard enable   # once: set a dashboard login, publish it on the VM's loopback, restart Hermes
+./hermes-vm.sh dashboard          # open the tunnel and show http://localhost:9119 in your browser; Ctrl-C closes it
+```
+
+- **It always asks for a login.** The Hermes image refuses to start the dashboard without one, so `enable` runs
+  Hermes's own `hermes dashboard password` for you. You'll be asked for the VM admin password once (for sudo).
+- **`--port N`** picks a different port on the Mac if 9119 is taken; **`--no-open`** skips the browser.
+- **`dashboard status`** shows whether it is enabled and listening; **`dashboard disable`** stops publishing it
+  (the compose file is put back, and a copy of the previous one is kept as `compose.yaml.before-dashboard` in the VM).
+- Running `dashboard` before `enable` offers to enable it first.
+- `health` still passes: the only published port is on the VM's loopback, which is exactly what it checks for.
+- The tunnel is plain `ssh -L`, so anything you could do with `./hermes-vm.sh ssh -L ...` still works too.
 
 ## Network policy
 
