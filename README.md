@@ -189,6 +189,10 @@ the Mac through an SSH tunnel (via the router) that itself listens only on the M
   publishing it (a copy of the previous compose file is kept as `compose.yaml.before-dashboard` in the VM).
 - If an earlier version of this tool enabled the old dashboard (port 9119), `enable` switches it to the Webapp.
 - Running `dashboard` before `enable` offers to enable it first.
+- **Already open?** If this tool's tunnel is already running on the port (say, in another terminal tab) and the Webapp
+  answers, `dashboard` doesn't start a second one: it opens the browser again and exits, and the tunnel keeps running in
+  its original tab. If something else holds the port it says what and stops; if the tunnel is there but not answering it
+  tells you which process to close.
 - `health` still passes: the only published port is on the VM's loopback, which is exactly what it checks for.
 - The tunnel is plain `ssh -L`, so anything you could do with `./hermes-vm.sh ssh -L ...` still works too.
 
