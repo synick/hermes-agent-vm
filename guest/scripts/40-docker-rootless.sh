@@ -9,6 +9,15 @@ log() { echo "==> [40-docker] $*"; }
 log "Docker apt repository"
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+# Don't trust the download on TLS alone: the key must be Docker's published apt signing key
+# (https://docs.docker.com/engine/install/ubuntu/ lists this fingerprint).
+DOCKER_GPG_FPR="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
+got_fpr="$(gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc 2>/dev/null | awk -F: '$1=="fpr" {print $10; exit}')"
+if [ "$got_fpr" != "$DOCKER_GPG_FPR" ]; then
+  rm -f /etc/apt/keyrings/docker.asc
+  echo "ERROR: Docker's apt key has fingerprint '${got_fpr:-none}', expected $DOCKER_GPG_FPR. Not trusting it." >&2
+  exit 1
+fi
 chmod a+r /etc/apt/keyrings/docker.asc
 . /etc/os-release
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME} stable" \

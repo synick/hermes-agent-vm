@@ -15,14 +15,26 @@ done
 # Fusion normally has pf enabled already; take our own reference only if it isn't.
 /sbin/pfctl -s info 2>/dev/null | grep -q 'Status: Enabled' || /sbin/pfctl -E >/dev/null 2>&1
 
+# The Mac's own networks: every en* interface that has an IPv4 address (Wi-Fi, Ethernet, adapters), as pf
+# "(ifN:network)" terms, so the rule that blocks "whatever network the Mac is on" follows you between them.
+NETS=""
+for i in $(/sbin/ifconfig -l); do
+  case "$i" in en[0-9]*) ;; *) continue ;; esac
+  /sbin/ifconfig "$i" 2>/dev/null | grep -q 'inet ' || continue
+  NETS="${NETS:+$NETS, }($i:network)"
+done
+
 LAST=$(cat "$STATE" 2>/dev/null || true)
-if [ "$IF" != "$LAST" ] || ! /sbin/pfctl -a "$ANCHOR" -s rules 2>/dev/null | grep -q .; then
-  if [ "$IF" = none ]; then
-    # VM not running: load everything except the interface-bound rules.
-    grep -v 'vm_if' "$FILE" | /sbin/pfctl -a "$ANCHOR" -f - 2>&1 | grep -v -e 'ALTQ' -e '^$' -e 'Use of -f option' -e 'present in the main ruleset' -e 'See /etc/pf.conf' || true
-  else
-    /sbin/pfctl -a "$ANCHOR" -D "vm_if=$IF" -f "$FILE" 2>&1 | grep -v -e 'ALTQ' -e '^$' -e 'Use of -f option' -e 'present in the main ruleset' -e 'See /etc/pf.conf' || true
-  fi
-  echo "$IF" > "$STATE"
-  /usr/bin/logger -t hermes-vm-pf "anchor loaded (vm_if=$IF)"
+NOW="$IF|$NETS"
+if [ "$NOW" != "$LAST" ] || ! /sbin/pfctl -a "$ANCHOR" -s rules 2>/dev/null | grep -q .; then
+  # Lines that use a macro we can't fill are dropped; everything else loads.
+  SKIP='^$'
+  [ "$IF" = none ] && SKIP="$SKIP|vm_if"
+  [ -z "$NETS" ] && SKIP="$SKIP|mac_nets"
+  set --
+  [ "$IF" != none ] && set -- "$@" -D "vm_if=$IF"
+  [ -n "$NETS" ] && set -- "$@" -D "mac_nets=$NETS"
+  grep -Ev "$SKIP" "$FILE" | /sbin/pfctl -a "$ANCHOR" "$@" -f - 2>&1 | grep -v -e 'ALTQ' -e '^$' -e 'Use of -f option' -e 'present in the main ruleset' -e 'See /etc/pf.conf' || true
+  echo "$NOW" > "$STATE"
+  /usr/bin/logger -t hermes-vm-pf "anchor loaded (vm_if=$IF, mac_nets=${NETS:-none})"
 fi

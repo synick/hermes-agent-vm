@@ -14,7 +14,7 @@ else
   log "No hermes user on this VM (the router): dropping the Hermes-only audit watches"
   sed -i '/\/home\/hermes\//d' /etc/audit/rules.d/90-hermes.rules
 fi
-augenrules --load
+augenrules --load || echo "WARNING: auditd rejected the audit rules; check with: sudo augenrules --check && sudo auditctl -l" >&2
 
 log "Cleaning up"
 apt-get -y autoremove --purge

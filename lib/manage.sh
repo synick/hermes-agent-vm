@@ -291,7 +291,9 @@ EOF
 # _isolation_tests : the verify-guest.sh probes plus the Mac's pf counters. Returns the number of failed tests.
 _isolation_tests() {
   local mac_ip router rc=0
-  mac_ip=$(ipconfig getifaddr en0 2>/dev/null || true)
+  local mac_if
+  mac_if=$(route -n get default 2>/dev/null | awk '/interface:/ {print $2}' || true)
+  mac_ip=$(ipconfig getifaddr "${mac_if:-en0}" 2>/dev/null || true)   # the Mac's address on the network it's actually using
   router=$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2}' || true)
   say "Isolation tests (run inside the VM, as root, to simulate a fully compromised guest)"
   info "Pass 1 runs with Hermes's own firewall on. Pass 2 switches it off, so only the router VM stands"
