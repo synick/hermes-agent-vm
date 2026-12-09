@@ -54,7 +54,7 @@ jobs:
       - name: Templates render with no leftovers
         run: |
           export UPLINK_SUBNET=172.16.43.0 UPLINK_GW=172.16.43.1 VM_GW=172.16.42.1 LLM_PORT=11435 LOG_DIR=/tmp CONFIG_DIR=/tmp \
-                 PF_DAEMON_LABEL=x PF_LOADER=/x CADDY_AGENT_LABEL=y CADDY_BIN=/z
+                 PF_DAEMON_LABEL=x PF_LOADER=/x CADDY_AGENT_LABEL=y CADDY_BIN=/z MCP_UPSTREAM_BLOCK=
           for t in host/*.tpl; do
             perl -pe 's/\{\{([A-Z0-9_]+)\}\}/defined $ENV{$1} ? $ENV{$1} : die("unset $1\n")/ge' "$t" > /tmp/out
           done

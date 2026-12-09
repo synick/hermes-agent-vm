@@ -4,7 +4,7 @@
 # pass 2 flushes it so only the router VM stands in the way, then restores it.
 #   GW = the router VM (Hermes's gateway)   UPLINK_GW = the Mac, on the router's uplink network
 set -uo pipefail
-GW=${1:?gateway} PORT=${2:?port} MAC_IP=${3-} ROUTER=${4-} UPLINK_GW=${5-}
+GW=${1:?gateway} PORT=${2:?port} MAC_IP=${3-} ROUTER=${4-} UPLINK_GW=${5-} MCP_PREFIX=${6-}
 pass=0; fail=0
 
 result() { # result NAME EXPECT(open|blocked) GOT
@@ -24,6 +24,13 @@ network_tests() {
   probe "Ollama gateway: model list"              open    bash -c "curl -sf -m 5 http://$GW:$PORT/v1/models | grep -q '\"data\"'"
   if [ "$(http_status -X POST "http://$GW:$PORT/api/pull" -d '{}')" = "403" ]; then result "Gateway refuses /api/pull" open open
   else result "Gateway refuses /api/pull" open "not 403"; fi
+  if [ -n "$MCP_PREFIX" ]; then
+    # Optional MCP route: reachable and authenticated (anything but 401/403/502/000 means the request got through),
+    # while every other path under it stays refused.
+    case "$(http_status "http://$GW:$PORT/$MCP_PREFIX/mcp")" in 401|403|502|000) result "MCP upstream route /$MCP_PREFIX/mcp" open blocked ;; *) result "MCP upstream route /$MCP_PREFIX/mcp" open open ;; esac
+    if [ "$(http_status "http://$GW:$PORT/$MCP_PREFIX/admin")" = "403" ]; then result "Gateway refuses /$MCP_PREFIX/admin" open open
+    else result "Gateway refuses /$MCP_PREFIX/admin" open "not 403"; fi
+  fi
   probe "Router VM: Ollama :11434"                blocked tcp "$GW" 11434
   probe "Router VM: SSH :22"                      blocked tcp "$GW" 22
   probe "Router VM: ping"                         blocked ping1 "$GW"
