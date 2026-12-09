@@ -105,8 +105,9 @@ _host_pf() {
   plutil -lint -s "$tmp/pf.plist" || die "Generated launchd plist is invalid"
 
   local out
-  # Syntax-check without the interface-bound lines (the VM interface may not exist yet).
-  if ! out=$(grep -v 'vm_if' "$tmp/anchor" | sudo pfctl -a "$PF_ANCHOR_NAME" -nf - 2>&1); then
+  # Syntax-check without the VM-interface lines (that interface may not exist yet). mac_nets is filled by pf-load.sh
+  # at load time; any valid interface term does for the check (lo0 always exists).
+  if ! out=$(grep -v 'vm_if' "$tmp/anchor" | sudo pfctl -a "$PF_ANCHOR_NAME" -D 'mac_nets=(lo0:network)' -nf - 2>&1); then
     echo "$out" | grep -v ALTQ >&2
     die "pf rejected the generated rules ($tmp/anchor)"
   fi
