@@ -58,13 +58,59 @@ _dash_wait_listening() {
   return 1
 }
 
+# _dash_port_owner PORT : who holds 127.0.0.1:PORT on this Mac? Sets DASH_OWNER_PID, DASH_OWNER_NAME and DASH_OWNER to
+#   free   nothing is listening
+#   ours   this tool's own tunnel (an ssh -N -L from this Mac's PORT to the Webapp's port in the VM, with our key) that answers
+#   stuck  the same kind of tunnel, but it doesn't answer (a hung ssh, or the VM's side is down)
+#   other  anything else
+_dash_port_owner() {
+  local port=$1 cmd code
+  DASH_OWNER=free; DASH_OWNER_PID=""; DASH_OWNER_NAME=""
+  DASH_OWNER_PID=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN -t 2>/dev/null | head -1 || true)
+  [ -n "$DASH_OWNER_PID" ] || return 0
+  DASH_OWNER_NAME=$(ps -p "$DASH_OWNER_PID" -o comm= 2>/dev/null | sed 's#.*/##' || true)
+  cmd=$(ps -p "$DASH_OWNER_PID" -o command= 2>/dev/null || true)
+  DASH_OWNER=other
+  case "$cmd" in
+    ssh\ *|*/ssh\ *)
+      case "$cmd" in
+        *" -L 127.0.0.1:$port:127.0.0.1:$DASH_VM_PORT "*) 
+          case "$cmd" in *"$SSH_KEY"*) DASH_OWNER=stuck ;; esac ;;
+      esac ;;
+  esac
+  if [ "$DASH_OWNER" = stuck ]; then
+    # One request through the tunnel to the Webapp (it reaches Hermes, not any upstream); any HTTP answer means it is alive.
+    code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://127.0.0.1:$port/" 2>/dev/null || true)
+    case "$code" in ''|000) ;; *) DASH_OWNER=ours ;; esac
+  fi
+}
+
+# _dash_reuse PORT OPEN(yes|no) : the tunnel is already running: don't start another, just show the Webapp again.
+_dash_reuse() {
+  local port=$1 open_it=$2 url="http://localhost:$1"
+  say "Hermes Webapp"
+  ok "Already open: this tool's tunnel is running (pid $DASH_OWNER_PID) and the Webapp answers at $url"
+  if [ "$open_it" = yes ]; then open "$url"; ok "Opened it in your browser again"; else info "Open it at $url"; fi
+  info "The tunnel stays up in the terminal where you started it (Ctrl-C there closes it)."
+}
+
+# _dash_port_must_be_free PORT : stop with a clear message unless nothing listens on PORT (ours-and-alive is handled before this).
+_dash_port_must_be_free() {
+  local port=$1
+  _dash_port_owner "$port"
+  case "$DASH_OWNER" in
+    free)  return 0 ;;
+    ours)  die "A tunnel to the Webapp is already open on port $port (pid $DASH_OWNER_PID). Run ./hermes-vm.sh dashboard to show it again." ;;
+    stuck) die "Port $port is held by this tool's tunnel (pid $DASH_OWNER_PID), but it isn't answering. Close it with: kill $DASH_OWNER_PID, then run ./hermes-vm.sh dashboard again." ;;
+    *)     die "Port $port on this Mac is in use by '${DASH_OWNER_NAME:-another program}' (pid $DASH_OWNER_PID), not by this tool. Pick another: ./hermes-vm.sh dashboard --port $((port + 1))" ;;
+  esac
+}
+
 # _dash_tunnel PORT OPEN(yes|no) : forward 127.0.0.1:PORT on the Mac to the Webapp in Hermes until Ctrl-C.
 _dash_tunnel() {
   local port=$1 open_it=$2 url opener="" rc=0 interrupted=no
   url="http://localhost:$port"
-  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-    die "Port $port on this Mac is already in use. Pick another: ./hermes-vm.sh dashboard --port $((port + 1))"
-  fi
+  _dash_port_must_be_free "$port"
   say "Hermes Webapp"
   ok "Tunnel: $url on this Mac (loopback only) -> the Webapp in Hermes, through the router"
   info "Sign in with the username and password you set with: ./hermes-vm.sh dashboard enable"
@@ -122,6 +168,10 @@ cmd_dashboard() {
       info "Reach it from this Mac with: ./hermes-vm.sh dashboard"
       ;;
     open)
+      # A tunnel of ours is already up on this port (say, in another terminal tab): reuse it and open the browser again.
+      _dash_port_owner "$port"
+      if [ "$DASH_OWNER" = ours ]; then _dash_reuse "$port" "$open_it"; return 0; fi
+      [ "$DASH_OWNER" = free ] || _dash_port_must_be_free "$port"
       _dash_state
       if [ "$DASH_ENABLED" != yes ] || [ "$DASH_LEGACY" = yes ]; then
         if [ "$DASH_LEGACY" = yes ]; then info "The old, deprecated dashboard is on; the Webapp replaces it."
