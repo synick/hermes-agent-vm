@@ -25,20 +25,31 @@ mcp_verdict() {
   esac
 }
 
-# mcp_check_gateway : ONE request to <gateway>/<route>/mcp, the way the VM reaches it, then a verdict.
-# Returns 0 when fine or skipped, 1 on a failure. Prints no credential: the gateway adds it, this request carries none.
+# mcp_probe_status : ONE request to <gateway>/<route>/mcp, sent from inside Hermes (the way the agent reaches it, so it
+# also proves the router's forward). Prints the HTTP status; returns 1 if the request couldn't be attempted at all
+# (Hermes not running, no SSH key loaded, SSH failed). Every step is time-limited, so this can't hang.
+# It runs in Hermes because the Mac can't reliably connect to its own uplink address: pf or a firewall app may
+# silently drop that, and macOS 'nc -w' doesn't limit a connect (only 'nc -G' does), so a Mac-side probe would stall.
+mcp_probe_status() {
+  local out rc=0
+  vm_running hermes || return 1
+  { [ -f "${SSH_KEY:-}" ] && ssh-add -l 2>/dev/null | grep -q "${SSH_KEY_COMMENT:-hermes-vm}"; } || return 1
+  out=$(vm_ssh -n -o BatchMode=yes -o ConnectTimeout=5 \
+        "curl -s -o /dev/null -w '%{http_code}' -m 10 http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp" 2>/dev/null) || rc=$?
+  [ "$rc" -ne 255 ] || return 1   # 255 = ssh itself failed (curl's own failures still print 000)
+  case "$out" in [0-9][0-9][0-9]) printf '%s' "$out" ;; *) return 1 ;; esac
+}
+
+# mcp_check_gateway : the one-request check (mcp_probe_status), then a verdict. Returns 0 when fine or skipped, 1 on a
+# failure. Prints no credential: the gateway adds it, and this request carries none.
 mcp_check_gateway() {
   [ -n "${MCP_UPSTREAM_URL:-}" ] || return 0
-  local url="http://$UPLINK_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp" code msg i=0
-  # The gateway listens on the uplink address, which exists only while the VMs run: wait briefly for the listener
-  # (a TCP connect, not an HTTP request), and skip rather than fail if it isn't there.
-  while [ "$i" -lt 8 ]; do nc -z -w 1 "$UPLINK_GW" "$LLM_PORT" 2>/dev/null && break; i=$((i + 1)); sleep 1; done
-  if ! nc -z -w 1 "$UPLINK_GW" "$LLM_PORT" 2>/dev/null; then
-    info "MCP upstream not checked: the gateway isn't listening on $UPLINK_GW:$LLM_PORT yet (start the VMs; 'verify' checks it from inside Hermes)"
+  local code msg
+  if ! code=$(mcp_probe_status); then
+    info "MCP upstream not checked: couldn't reach Hermes over SSH (is it running?). './hermes-vm.sh verify' checks it later."
     return 0
   fi
-  code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$url" 2>/dev/null || true)
-  if msg=$(mcp_verdict "$code" mac); then ok "MCP upstream: $msg"; return 0; fi
+  if msg=$(mcp_verdict "$code" vm); then ok "MCP upstream: $msg"; return 0; fi
   warn "MCP upstream: $msg"
   return 1
 }

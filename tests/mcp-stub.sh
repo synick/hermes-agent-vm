@@ -57,6 +57,8 @@ start_gateway() { # renders the block for the current FAKE_CRED/AUTH and (re)sta
   echo "FAIL  caddy didn't start"; fail=$((fail + 1))
 }
 code_of() { curl -s -o /dev/null -w '%{http_code}' -m 5 "$@"; }
+# The real probe runs inside Hermes over SSH; here it is one curl straight to the throwaway gateway.
+mcp_probe_status() { code_of "http://127.0.0.1:$GW_PORT/$MCP_UPSTREAM_PREFIX/mcp"; }
 
 echo "== route rendered with a valid credential"
 start_gateway
