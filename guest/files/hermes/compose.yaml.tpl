@@ -29,12 +29,11 @@ services:
     cpus: @CPU_LIMIT@
 
     # No published ports by default. Hermes talks OUT to the Ollama gateway and (if you enable one) a
-    # messaging platform; nothing needs to talk IN. For the dashboard, uncomment both blocks below and
-    # reach it from the Mac with:  ./hermes-vm.sh ssh -L 9119:127.0.0.1:9119
+    # messaging platform; nothing needs to talk IN. For the Webapp (Hermes's browser UI), run
+    # ./hermes-vm.sh dashboard enable  (it uncomments this block, turns the Webapp on in Hermes and sets a login),
+    # then reach it from the Mac with  ./hermes-vm.sh dashboard
     # ports:
-    #   - "127.0.0.1:9119:9119"
-    # environment:
-    #   HERMES_DASHBOARD: "1"
+    #   - "127.0.0.1:9120:9120"
 
 volumes:
   hermes-data:

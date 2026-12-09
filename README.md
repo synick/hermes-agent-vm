@@ -151,6 +151,7 @@ Without sudo it also installs a per-user LaunchAgent (`local.hermes-vm.caddy`) r
 | `./hermes-vm.sh health` | Security health check (see below); offers to power Hermes off if anything fails |
 | `./hermes-vm.sh ssh` | SSH into Hermes as the admin user, through the router (extra args go to ssh) |
 | `./hermes-vm.sh ssh-router` | SSH into the router VM |
+| `./hermes-vm.sh dashboard [enable\|disable\|status]` | Open Hermes's Webapp (browser UI) through an SSH tunnel to a localhost port on the Mac (see below) |
 | `./hermes-vm.sh setup-hermes` | Run Hermes's setup wizard in the VM, then start it |
 | `./hermes-vm.sh verify` | Isolation tests from inside the VM (see below) |
 | `./hermes-vm.sh logs` | Follow the gateway log on the Mac |
@@ -167,6 +168,29 @@ Each VM has a `base` snapshot (Ubuntu installed) and a `provisioned` one (harden
 lockdown, Hermes also has `clean-no-secrets` and the router `clean` (locked down and verified, no keys). To change
 Hermes's size later, run `./hermes-vm.sh configure`; it applies at the next start, container limits included. If you ever suspect Hermes, don't investigate in place: revert to
 `clean-no-secrets` (Fusion > Snapshots) and rotate any keys Hermes held.
+
+## The Hermes Webapp
+
+Hermes's browser UI is the **Webapp**: the Hermes Desktop workspace (chat, agents, routines, library, files, terminal)
+served by the gateway that already runs in the container. (It replaces `hermes dashboard`, which Hermes now marks as
+deprecated.) It is never exposed to any network: it is published only on the VM's own loopback, and you reach it from
+the Mac through an SSH tunnel (via the router) that itself listens only on the Mac's loopback.
+
+```bash
+./hermes-vm.sh dashboard enable   # once: set a Webapp login, turn it on in Hermes, publish it on the VM's loopback, restart Hermes
+./hermes-vm.sh dashboard          # open the tunnel and show http://localhost:9120 in your browser; Ctrl-C closes it
+```
+
+- **It asks for a login.** Inside the container the Webapp has to listen on every interface (so Docker's published
+  port can reach it), which Hermes treats as network-facing and so requires a sign-in. `enable` runs Hermes's own
+  `hermes webapp password` for you. You'll be asked for the VM admin password once (for sudo).
+- **`--port N`** picks a different port on the Mac if 9120 is taken; **`--no-open`** skips the browser.
+- **`dashboard status`** shows whether it is enabled and listening; **`dashboard disable`** turns it off and stops
+  publishing it (a copy of the previous compose file is kept as `compose.yaml.before-dashboard` in the VM).
+- If an earlier version of this tool enabled the old dashboard (port 9119), `enable` switches it to the Webapp.
+- Running `dashboard` before `enable` offers to enable it first.
+- `health` still passes: the only published port is on the VM's loopback, which is exactly what it checks for.
+- The tunnel is plain `ssh -L`, so anything you could do with `./hermes-vm.sh ssh -L ...` still works too.
 
 ## Network policy
 
