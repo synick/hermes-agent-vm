@@ -13,6 +13,8 @@ export REPO
 . "$REPO/lib/preflight.sh"
 # shellcheck source=lib/configure.sh
 . "$REPO/lib/configure.sh"
+# shellcheck source=lib/mcp-check.sh
+. "$REPO/lib/mcp-check.sh"
 # shellcheck source=lib/host.sh
 . "$REPO/lib/host.sh"
 # shellcheck source=lib/build.sh
