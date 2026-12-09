@@ -18,13 +18,13 @@ jobs:
       - name: bash -n (syntax)
         run: |
           set -e
-          for f in hermes-vm.sh lib/*.sh guest/scripts/*.sh guest/router/*.sh guest/verify-guest.sh guest/health-guest.sh; do bash -n "$f"; done
+          for f in hermes-vm.sh lib/*.sh guest/scripts/*.sh guest/router/*.sh guest/verify-guest.sh guest/health-guest.sh guest/dashboard-guest.sh; do bash -n "$f"; done
           sh -n host/pf-load.sh.tpl
 
       - name: shellcheck
         run: |
           shellcheck -x -S warning hermes-vm.sh
-          shellcheck -S warning guest/scripts/*.sh guest/router/*.sh guest/verify-guest.sh guest/health-guest.sh
+          shellcheck -S warning guest/scripts/*.sh guest/router/*.sh guest/verify-guest.sh guest/health-guest.sh guest/dashboard-guest.sh
           shellcheck -s sh -S warning host/pf-load.sh.tpl
 
       - name: bash 3.2 compatibility (macOS ships bash 3.2)
