@@ -46,6 +46,9 @@ jobs:
 
       - name: packer fmt / validate (syntax)
         working-directory: packer
+        env:
+          # Authenticated plugin downloads: anonymous ones share the runner's IP rate limit and fail at random.
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           packer fmt -check -diff . || echo "::warning::Run 'packer fmt packer/' and commit the result"
           packer init .
