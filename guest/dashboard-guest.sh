@@ -1,69 +1,86 @@
 #!/usr/bin/env bash
 # Runs INSIDE the Hermes VM as root (copied in and removed by `hermes-vm.sh dashboard`).
-#   dashboard-guest.sh status    prints "enabled=yes|no listening=yes|no"
-#   dashboard-guest.sh enable    publish the dashboard on the VM's loopback only (127.0.0.1:9119) and recreate the container
-#   dashboard-guest.sh disable   stop publishing it
-# The dashboard itself is a service inside the Hermes image that starts when HERMES_DASHBOARD=1; the compose file
-# ships with the two blocks that turn it on commented out (guest/files/hermes/compose.yaml.tpl). This only toggles them.
+#   dashboard-guest.sh status    prints "enabled=yes|no listening=yes|no legacy=yes|no"
+#   dashboard-guest.sh enable    serve the Hermes Webapp on the VM's loopback only (127.0.0.1:9120) and recreate the container
+#   dashboard-guest.sh disable   stop serving it
+# The Webapp is the browser version of Hermes Desktop, served by the gateway that already runs in the container. It is
+# on when webapp.enabled is true in the container's config.yaml, and it must bind 0.0.0.0 inside the container for
+# Docker's published port to reach it (Hermes then requires a sign-in; set with `hermes webapp password`). The compose
+# file publishes that port on the VM's 127.0.0.1 only. "legacy" is the older, deprecated `hermes dashboard` on 9119,
+# which an earlier version of this script enabled; `enable` replaces it.
 set -euo pipefail
 MODE=${1:?mode: status | enable | disable}
 COMPOSE=/home/hermes/hermes/compose.yaml
+PORT=9120
 HUID=$(id -u hermes)
 as_hermes() { runuser -u hermes -- env XDG_RUNTIME_DIR="/run/user/$HUID" DOCKER_HOST="unix:///run/user/$HUID/docker.sock" "$@"; }
+in_container() { as_hermes docker exec -u hermes hermes "$@"; }
 
 [ -f "$COMPOSE" ] || { echo "ERROR: $COMPOSE not found" >&2; exit 1; }
 
-is_enabled() {
-  grep -qE '^      - "127\.0\.0\.1:9119:9119"$' "$COMPOSE" && grep -qE '^      HERMES_DASHBOARD: "1"$' "$COMPOSE"
+PORT_ON='^      - "127\.0\.0\.1:9120:9120"$'
+LEGACY_ON='^      - "127\.0\.0\.1:9119:9119"$|^      HERMES_DASHBOARD: "1"$'
+is_enabled() { grep -qE '^    ports:$' "$COMPOSE" && grep -qE "$PORT_ON" "$COMPOSE"; }
+is_legacy() { grep -qE "$LEGACY_ON" "$COMPOSE"; }
+# Any HTTP answer through the published port means the Webapp is up (000 = nothing answered).
+is_listening() {
+  local code
+  code=$(curl -s -o /dev/null -m 3 -w '%{http_code}' "http://127.0.0.1:$PORT/" 2>/dev/null || true)
+  [ -n "$code" ] && [ "$code" != 000 ]
 }
-is_listening() { ss -Hltn 'sport = :9119' 2>/dev/null | grep -q .; }
-recreate() { as_hermes bash -c 'cd ~/hermes && docker compose up -d' ; }
+recreate() { as_hermes bash -c 'cd ~/hermes && docker compose up -d'; }
+validate() { as_hermes bash -c 'cd ~/hermes && docker compose config --quiet'; }
 restore_and_fail() {
   cp -p "$COMPOSE.before-dashboard" "$COMPOSE"
   echo "ERROR: $1. Your compose file was put back as it was." >&2
   exit 1
 }
+# The legacy dashboard's environment block, commented out (kept as comments so the file stays readable).
+LEGACY_OFF=(-e 's~^    environment:$~    # environment:~' -e 's~^      HERMES_DASHBOARD: "1"$~    #   HERMES_DASHBOARD: "1"~')
 
 case "$MODE" in
   status)
-    printf 'enabled=%s listening=%s\n' "$(is_enabled && echo yes || echo no)" "$(is_listening && echo yes || echo no)"
+    printf 'enabled=%s listening=%s legacy=%s\n' "$(is_enabled && echo yes || echo no)" "$(is_listening && echo yes || echo no)" \
+      "$(is_legacy && echo yes || echo no)"
     ;;
 
   enable)
-    if is_enabled; then echo "Already enabled in $COMPOSE"; exit 0; fi
-    # Only toggle the blocks the build wrote. If the file was edited by hand and doesn't have them, say so.
-    for pat in '^    # ports:$' '^    #   - "127\.0\.0\.1:9119:9119"$' '^    # environment:$' '^    #   HERMES_DASHBOARD: "1"$'; do
-      grep -qE "$pat" "$COMPOSE" || {
-        echo "ERROR: $COMPOSE doesn't have the commented-out dashboard blocks (looked for: $pat)." >&2
-        echo "       Add these under the hermes service by hand, then run: docker compose up -d" >&2
-        printf '         ports:\n           - "127.0.0.1:9119:9119"\n         environment:\n           HERMES_DASHBOARD: "1"\n' >&2
-        exit 3
-      }
-    done
+    if is_enabled && ! is_legacy; then echo "Already enabled in $COMPOSE"; exit 0; fi
+    # Only toggle what the build wrote (or what an earlier version of this script left). A hand-edited file may differ.
+    if ! grep -qE '^    #? ?ports:$' "$COMPOSE" || ! grep -qE '^ +(# +)?- "127\.0\.0\.1:(9119|9120):(9119|9120)"$' "$COMPOSE"; then
+      echo "ERROR: $COMPOSE doesn't have the dashboard's ports block." >&2
+      echo "       Add this under the hermes service by hand, then run: docker compose up -d" >&2
+      printf '         ports:\n           - "127.0.0.1:%s:%s"\n' "$PORT" "$PORT" >&2
+      exit 3
+    fi
     cp -p "$COMPOSE" "$COMPOSE.before-dashboard"
-    sed -i \
-      -e 's|^    # ports:$|    ports:|' \
-      -e 's|^    #   - "127\.0\.0\.1:9119:9119"$|      - "127.0.0.1:9119:9119"|' \
-      -e 's|^    # environment:$|    environment:|' \
-      -e 's|^    #   HERMES_DASHBOARD: "1"$|      HERMES_DASHBOARD: "1"|' "$COMPOSE"
+    sed -E -i \
+      -e 's~^    # ports:$~    ports:~' \
+      -e 's~^    #   - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~      - "127.0.0.1:9120:9120"~' \
+      -e 's~^      - "127\.0\.0\.1:9119:9119"$~      - "127.0.0.1:9120:9120"~' "$COMPOSE"
+    if is_legacy; then sed -i "${LEGACY_OFF[@]}" "$COMPOSE"; fi
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
-    as_hermes bash -c 'cd ~/hermes && docker compose config --quiet' || restore_and_fail "the edited compose file isn't valid"
-    recreate || restore_and_fail "Docker couldn't start Hermes with the dashboard published"
-    echo "Enabled: dashboard published on the VM's 127.0.0.1:9119"
+    validate || restore_and_fail "the edited compose file isn't valid"
+    is_enabled || restore_and_fail "the edit didn't produce the expected ports block"
+    # Serve the Webapp on every interface *inside* the container; the published port keeps it on the VM's loopback.
+    in_container hermes config set webapp.host 0.0.0.0 && in_container hermes config set webapp.port "$PORT" \
+      && in_container hermes config set webapp.enabled true || restore_and_fail "couldn't set the Webapp's config"
+    recreate || restore_and_fail "Docker couldn't start Hermes with the Webapp published"
+    echo "Enabled: the Webapp is published on the VM's 127.0.0.1:$PORT"
     ;;
 
   disable)
-    if ! is_enabled; then echo "Not enabled in $COMPOSE"; exit 0; fi
+    if ! is_enabled && ! is_legacy; then echo "Not enabled in $COMPOSE"; exit 0; fi
     cp -p "$COMPOSE" "$COMPOSE.before-dashboard"
-    sed -i \
-      -e 's|^    ports:$|    # ports:|' \
-      -e 's|^      - "127\.0\.0\.1:9119:9119"$|    #   - "127.0.0.1:9119:9119"|' \
-      -e 's|^    environment:$|    # environment:|' \
-      -e 's|^      HERMES_DASHBOARD: "1"$|    #   HERMES_DASHBOARD: "1"|' "$COMPOSE"
+    sed -E -i \
+      -e 's~^    ports:$~    # ports:~' \
+      -e 's~^      - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~    #   - "127.0.0.1:9120:9120"~' "$COMPOSE"
+    if is_legacy; then sed -i "${LEGACY_OFF[@]}" "$COMPOSE"; fi
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
-    as_hermes bash -c 'cd ~/hermes && docker compose config --quiet' || restore_and_fail "the edited compose file isn't valid"
+    validate || restore_and_fail "the edited compose file isn't valid"
+    in_container hermes config set webapp.enabled false || restore_and_fail "couldn't turn the Webapp off in Hermes's config"
     recreate || restore_and_fail "Docker couldn't restart Hermes"
-    echo "Disabled: the dashboard is no longer published"
+    echo "Disabled: the Webapp is no longer served or published"
     ;;
 
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;
