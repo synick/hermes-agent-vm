@@ -25,9 +25,21 @@ network_tests() {
   if [ "$(http_status -X POST "http://$GW:$PORT/api/pull" -d '{}')" = "403" ]; then result "Gateway refuses /api/pull" open open
   else result "Gateway refuses /api/pull" open "not 403"; fi
   if [ -n "$MCP_PREFIX" ]; then
-    # Optional MCP route: reachable and authenticated (anything but 401/403/502/000 means the request got through),
-    # while every other path under it stays refused.
-    case "$(http_status "http://$GW:$PORT/$MCP_PREFIX/mcp")" in 401|403|502|000) result "MCP upstream route /$MCP_PREFIX/mcp" open blocked ;; *) result "MCP upstream route /$MCP_PREFIX/mcp" open open ;; esac
+    # Optional MCP route: reachable and authenticated (anything but 401/403/429/502/000 means the request got through),
+    # while every other path under it stays refused. This request reaches the real upstream, which may throttle failed
+    # logins for every client at once, so it is sent ONCE per run (pass 1), never in pass 2, and never retried.
+    # (Keep the fail list and its reasons in step with mcp_verdict in lib/mcp-check.sh.)
+    if [ -z "${MCP_PROBED:-}" ]; then
+      MCP_PROBED=1
+      code=$(http_status "http://$GW:$PORT/$MCP_PREFIX/mcp")
+      case "$code" in
+        401) result "MCP upstream route /$MCP_PREFIX/mcp" open "HTTP 401: the upstream rejected the credential; fix the Keychain entry, don't re-run until it is" ;;
+        429) result "MCP upstream route /$MCP_PREFIX/mcp" open "HTTP 429: the upstream is throttling; wait 60 s, don't retry" ;;
+        403) result "MCP upstream route /$MCP_PREFIX/mcp" open "HTTP 403: path not allow-listed (route not set up; run ./hermes-vm.sh host)" ;;
+        502|000) result "MCP upstream route /$MCP_PREFIX/mcp" open "HTTP $code: gateway can't reach the upstream (DNS, Little Snitch/Local Network privacy, upstream down)" ;;
+        *) result "MCP upstream route /$MCP_PREFIX/mcp" open open ;;
+      esac
+    fi
     if [ "$(http_status "http://$GW:$PORT/$MCP_PREFIX/admin")" = "403" ]; then result "Gateway refuses /$MCP_PREFIX/admin" open open
     else result "Gateway refuses /$MCP_PREFIX/admin" open "not 403"; fi
   fi

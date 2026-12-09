@@ -155,20 +155,32 @@ _host_ollama_check() {
 # _mcp_upstream_block : prints the gateway's optional MCP route (nothing at all while the feature is off).
 # One allow-listed path (/<prefix>/mcp) goes to one upstream; the gateway adds the credential from the Keychain,
 # so it never enters the VM. Everything else stays 403.
+# Fails closed: if the credential is missing, empty or unusable, the route is NOT rendered (with a loud warning) rather
+# than rendered with an empty or placeholder Authorization header, which the upstream would count as a failed login.
+# The Ollama routes are unaffected, and the MCP path then answers 403 without ever reaching the upstream.
 _mcp_upstream_block() {
   [ -n "${MCP_UPSTREAM_URL:-}" ] || return 0
-  local prefix=$MCP_UPSTREAM_PREFIX host secret auth
+  local prefix=$MCP_UPSTREAM_PREFIX host secret auth why=""
   host=${MCP_UPSTREAM_URL#*://}
   case "$MCP_UPSTREAM_AUTH" in
     none)   auth="" ;;
-    basic)  secret=$(keychain_get "$MCP_KEYCHAIN_ACCOUNT") || die "No MCP upstream credential in your Keychain. Run: ./hermes-vm.sh configure"
-            case "$secret" in *:*) ;; *) die "The MCP upstream credential must be username:password. Run: ./hermes-vm.sh configure" ;; esac
-            auth="Basic $(printf '%s' "$secret" | base64 | tr -d '\n')" ;;
-    bearer) secret=$(keychain_get "$MCP_KEYCHAIN_ACCOUNT") || die "No MCP upstream credential in your Keychain. Run: ./hermes-vm.sh configure"
-            case "$secret" in ''|*[!A-Za-z0-9._~+/=-]*) die "The MCP bearer token has characters this gateway won't write into its config (allowed: letters, digits and . _ ~ + / = -)" ;; esac
-            auth="Bearer $secret" ;;
+    basic)  if secret=$(keychain_get "$MCP_KEYCHAIN_ACCOUNT"); then
+              case "$secret" in ?*:?*) auth="Basic $(printf '%s' "$secret" | base64 | tr -d '\n')" ;; *) why="the stored credential isn't username:password (both parts non-empty)" ;; esac
+            else why="no MCP upstream credential in your Keychain"; fi ;;
+    bearer) if secret=$(keychain_get "$MCP_KEYCHAIN_ACCOUNT"); then
+              case "$secret" in
+                '')                    why="the stored MCP bearer token is empty" ;;
+                *[!A-Za-z0-9._~+/=-]*) why="the MCP bearer token has characters this gateway won't write into its config (allowed: letters, digits and . _ ~ + / = -)" ;;
+                *)                     auth="Bearer $secret" ;;
+              esac
+            else why="no MCP upstream credential in your Keychain"; fi ;;
     *)      die "MCP credential type '$MCP_UPSTREAM_AUTH' isn't one of none, basic, bearer" ;;
   esac
+  if [ -n "$why" ]; then
+    warn "MCP upstream route NOT set up: $why."
+    warn "The gateway is running without it (the Ollama routes are fine; /$prefix/mcp answers 403). Fix it with ./hermes-vm.sh configure, then ./hermes-vm.sh host."
+    return 0
+  fi
   printf '\t@mcp_upstream {\n\t\tmethod GET POST DELETE\n\t\tpath /%s/mcp /%s/mcp/*\n\t}\n' "$prefix" "$prefix"
   printf '\thandle @mcp_upstream {\n\t\turi strip_prefix /%s\n\t\treverse_proxy %s {\n' "$prefix" "$MCP_UPSTREAM_URL"
   printf '\t\t\theader_up Host %s\n\t\t\theader_up -Cookie\n' "$host"
@@ -196,8 +208,13 @@ _host_caddy() {
   launchd_load "gui/$uid" "$CADDY_AGENT_LABEL" "$CADDY_AGENT_PLIST"
   ok "Installed as a LaunchAgent. It starts serving once the router's network is up."
   if [ -n "${MCP_UPSTREAM_URL:-}" ]; then
-    ok "MCP upstream route on: http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp -> $MCP_UPSTREAM_URL"
-    info "In the VM, point Hermes at that address (e.g. hermes mcp add <name> --url http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp)."
-    info "If a firewall app such as Little Snitch is installed, allow Caddy to reach ${MCP_UPSTREAM_URL#*://} (that host and port only)."
+    if grep -q '@mcp_upstream' "$CONFIG_DIR/Caddyfile"; then
+      ok "MCP upstream route on: http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp -> $MCP_UPSTREAM_URL"
+      info "In the VM, point Hermes at that address (e.g. hermes mcp add <name> --url http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp)."
+      info "If a firewall app such as Little Snitch is installed, allow Caddy to reach ${MCP_UPSTREAM_URL#*://} (that host and port only)."
+      mcp_check_gateway || true   # one request, no retry; it only warns, so the rest of the setup carries on
+    else
+      warn "MCP upstream is configured but its route was not rendered (see above), so it is off until the credential is fixed."
+    fi
   fi
 }

@@ -236,7 +236,22 @@ Hermes ──> http://172.16.42.1:11435/<name>/mcp ──> router (port forward)
   the agent. Every request is in the gateway log.
 - **Turn it off** by clearing the URL in `configure` and running `host` again: the route disappears.
 - **Host firewall apps:** if you run an outbound firewall on the Mac (Little Snitch, LuLu), allow Caddy to reach the
-  upstream's host and port only. A rule pinned to Caddy's binary checksum needs re-approving after `brew upgrade caddy`.
+  upstream's host and port only. A rule pinned to Caddy's binary checksum needs re-approving after `brew upgrade caddy`
+  (until then the route returns 502).
+- **A bad credential can lock out every client, not just the VM.** Many servers throttle failed logins per client
+  address (for example 10 failures in 60 s, then `429`). The gateway is the only client such a server sees, so a
+  wrong credential at the gateway can lock out your other MCP clients on that server too, for up to a minute. The tool
+  guards against this: it never renders the route with a missing, empty or half-empty credential (the route is left
+  out, with a warning, and the path answers 403 without reaching the upstream); `host` checks the route with **one**
+  request and never retries; and `verify` sends **one** request upstream per run. Don't run `verify` or `health` in a
+  loop while a credential is wrong.
+- **What the checks tell you** (`host` and `verify`): `401` the upstream rejected the credential (fix the Keychain
+  entry with `configure`, then `host`); `429` it is throttling (wait 60 s, don't retry); `403` the route isn't set up
+  (`host` says why); `502` the gateway can't reach the upstream (DNS, a host firewall app, or the upstream is down).
+  Any other answer, such as the MCP server's own `400` or `405` for a bare request, means it works.
+- **Hermes may park the server after errors.** After a run of `401`/`429`/`5xx` answers, Hermes can stop using that MCP
+  server until it is restarted, and may fall back to its own built-in tools in the meantime. Once the cause is fixed,
+  restart Hermes (`docker compose restart` as the `hermes` user in the VM) and start a new session.
   On macOS, Local Network privacy can cause the same symptom (a 502 from the gateway).
 - `verify` checks the route when it's on: it must get through (not 401, 403 or 502) and other paths under it must be 403.
 
