@@ -246,6 +246,7 @@ cmd_status() {
   if [ -f "$PF_ANCHOR_FILE" ]; then
     local iface
     iface=$(cat /var/run/hermes-vm-pf.iface 2>/dev/null || echo "?")
+    iface=${iface%%|*}   # the loader's state is "<vm interface>|<the Mac's networks>"; only the first part is shown here
     if [ "$iface" = "none" ]; then info "Mac firewall anchor installed (interface rules waiting for the router to start)"
     else ok "Mac firewall anchor installed, bound to $iface"; fi
   else warn "Mac firewall anchor not installed (./hermes-vm.sh host)"; fi
