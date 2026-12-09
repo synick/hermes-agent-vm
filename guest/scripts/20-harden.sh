@@ -97,7 +97,7 @@ systemctl restart systemd-journald
 log "Audit rules"
 install -m 0640 "$F/audit/90-hermes.rules" /etc/audit/rules.d/90-hermes.rules
 systemctl enable auditd
-augenrules --load || true
+augenrules --load || echo "WARNING: auditd rejected the audit rules; check with: sudo augenrules --check && sudo auditctl -l" >&2
 
 log "AppArmor on (Ubuntu's shipped profiles keep their default modes)"
 systemctl enable apparmor

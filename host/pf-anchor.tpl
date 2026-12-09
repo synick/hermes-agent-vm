@@ -7,8 +7,9 @@
 # every local / private / special-purpose network, wherever the Mac happens to be = blocked. (Fusion's NAT runs in
 # a userspace helper, so rules 5 and 6 can't see NATed traffic; the router VM enforces those for Hermes.)
 
-# vm_if (the VM's bridge interface) is supplied at load time by pf-load.sh with -D vm_if=<iface>.
-# While the VM isn't running, the two lines that use it are left out entirely.
+# vm_if (the VM's bridge interface) and mac_nets (the Mac's own network interfaces, e.g. "(en0:network)", one per
+# active en* interface: Wi-Fi, Ethernet, a Thunderbolt/USB adapter) are supplied at load time by pf-load.sh with
+# -D. A line that uses a macro the loader can't fill (VM stopped, no network) is left out entirely.
 vm_net   = "{{UPLINK_SUBNET}}/24"
 vm_gw    = "{{UPLINK_GW}}"
 llm_port = "{{LLM_PORT}}"
@@ -34,7 +35,7 @@ pass in quick proto tcp from $vm_net to $vm_gw port $llm_port keep state
 block drop in log quick from $vm_net to $vm_gw
 
 # 5. Whatever network the Mac is on right now, whatever its address range (re-evaluated as you roam).
-block drop in log quick from $vm_net to { (en0:network) }
+block drop in log quick from $vm_net to { $mac_nets }
 
 # 6. All private and special-purpose IPv4 ranges (LANs, hotspots, CGNAT/Tailscale, link-local, multicast).
 block drop in log quick from $vm_net to <nonpublic4>
