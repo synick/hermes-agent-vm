@@ -151,13 +151,40 @@ _host_ollama_check() {
   fi
 }
 
+# _mcp_upstream_block : prints the gateway's optional MCP route (nothing at all while the feature is off).
+# One allow-listed path (/<prefix>/mcp) goes to one upstream; the gateway adds the credential from the Keychain,
+# so it never enters the VM. Everything else stays 403.
+_mcp_upstream_block() {
+  [ -n "${MCP_UPSTREAM_URL:-}" ] || return 0
+  local prefix=$MCP_UPSTREAM_PREFIX host secret auth
+  host=${MCP_UPSTREAM_URL#*://}
+  case "$MCP_UPSTREAM_AUTH" in
+    none)   auth="" ;;
+    basic)  secret=$(keychain_get "$MCP_KEYCHAIN_ACCOUNT") || die "No MCP upstream credential in your Keychain. Run: ./hermes-vm.sh configure"
+            case "$secret" in *:*) ;; *) die "The MCP upstream credential must be username:password. Run: ./hermes-vm.sh configure" ;; esac
+            auth="Basic $(printf '%s' "$secret" | base64 | tr -d '\n')" ;;
+    bearer) secret=$(keychain_get "$MCP_KEYCHAIN_ACCOUNT") || die "No MCP upstream credential in your Keychain. Run: ./hermes-vm.sh configure"
+            case "$secret" in ''|*[!A-Za-z0-9._~+/=-]*) die "The MCP bearer token has characters this gateway won't write into its config (allowed: letters, digits and . _ ~ + / = -)" ;; esac
+            auth="Bearer $secret" ;;
+    *)      die "MCP credential type '$MCP_UPSTREAM_AUTH' isn't one of none, basic, bearer" ;;
+  esac
+  printf '\t@mcp_upstream {\n\t\tmethod GET POST DELETE\n\t\tpath /%s/mcp /%s/mcp/*\n\t}\n' "$prefix" "$prefix"
+  printf '\thandle @mcp_upstream {\n\t\turi strip_prefix /%s\n\t\treverse_proxy %s {\n' "$prefix" "$MCP_UPSTREAM_URL"
+  printf '\t\t\theader_up Host %s\n\t\t\theader_up -Cookie\n' "$host"
+  # header_up replaces anything the VM sent, so it can't smuggle in its own credential.
+  if [ -n "$auth" ]; then printf '\t\t\theader_up Authorization "%s"\n' "$auth"; else printf '\t\t\theader_up -Authorization\n'; fi
+  printf '\t\t}\n\t}\n\n'
+}
+
 _host_caddy() {
   say "Ollama gateway (Caddy on $UPLINK_GW:$LLM_PORT, reached by Hermes through the router)"
   local caddy uid
   caddy=$(command -v caddy) || die "caddy not found (brew install caddy)"
   export CADDY_BIN="$caddy"
   mkdir -p "$LOG_DIR"
-  render "$REPO/host/Caddyfile.tpl" "$CONFIG_DIR/Caddyfile"
+  MCP_UPSTREAM_BLOCK=$(_mcp_upstream_block) || exit 1
+  export MCP_UPSTREAM_BLOCK
+  ( umask 077; render "$REPO/host/Caddyfile.tpl" "$CONFIG_DIR/Caddyfile" )
   chmod 600 "$CONFIG_DIR/Caddyfile"
   "$caddy" validate --config "$CONFIG_DIR/Caddyfile" --adapter caddyfile >/dev/null 2>&1 \
     || die "Caddy rejected $CONFIG_DIR/Caddyfile (run: caddy validate --config $CONFIG_DIR/Caddyfile)"
@@ -167,4 +194,9 @@ _host_caddy() {
   uid=$(id -u)
   launchd_load "gui/$uid" "$CADDY_AGENT_LABEL" "$CADDY_AGENT_PLIST"
   ok "Installed as a LaunchAgent. It starts serving once the router's network is up."
+  if [ -n "${MCP_UPSTREAM_URL:-}" ]; then
+    ok "MCP upstream route on: http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp -> $MCP_UPSTREAM_URL"
+    info "In the VM, point Hermes at that address (e.g. hermes mcp add <name> --url http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp)."
+    info "If a firewall app such as Little Snitch is installed, allow Caddy to reach ${MCP_UPSTREAM_URL#*://} (that host and port only)."
+  fi
 }

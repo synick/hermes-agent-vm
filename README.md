@@ -91,6 +91,7 @@ After that, you only choose a password and an SSH key passphrase.
 | Router uplink (Fusion NAT) | next free `vmnetN`, `172.16.43.0/24` (Mac `.1`, router `.10`) |
 | Ollama gateway port | `11435` |
 | Model | first model in `ollama list` |
+| Extra MCP upstream (optional) | off; see [Optional: one MCP upstream](#optional-one-mcp-upstream) |
 | VM admin password | **you choose it**: stored in your macOS Keychain |
 | SSH key passphrase | **you choose it**: stored in your macOS Keychain |
 
@@ -186,6 +187,35 @@ could switch it off, but not the router's. The router only lets Hermes's reserve
 connections only from the Mac and may forward only to Hermes's SSH port, and the Mac's pf rules on the uplink
 admit only the gateway port.
 
+## Optional: one MCP upstream
+
+Off by default. If Hermes needs one MCP server that lives on your own network (say, a task board or a notes
+service), don't open any firewall. Instead, the Mac's gateway can pass **one** allow-listed path to **one** upstream:
+
+```
+Hermes ──> http://172.16.42.1:11435/<name>/mcp ──> router (port forward) ──> Caddy on the Mac ──> https://your-mcp-server
+```
+
+- **Set it up** with `./hermes-vm.sh configure` (the "Extra MCP upstream" questions) then `./hermes-vm.sh host`:
+  the server's base URL (`https://host[:port]`), a route name, and the credential type (`none`, `basic` or `bearer`).
+  Then, inside the VM, point Hermes at the printed address (for example `hermes mcp add <name> --url <address>`),
+  with no credential.
+- **The credential never enters the VM.** It's stored in your login Keychain (service `hermes-vm`, account
+  `mcp-upstream`), written only into the gateway's mode-600 Caddyfile on the Mac, and added by the gateway. Anything
+  the VM sends in `Authorization` or `Cookie` is replaced or removed.
+- **What it allows:** `GET`, `POST` and `DELETE` on `/<name>/mcp` and below it, nothing else. Other paths, other
+  methods and every other upstream path still return 403. The router, Hermes's firewall and the Mac's pf rules
+  are unchanged, so the VM still has no route to any private network.
+- **What it widens:** the gateway is then a proxy to one more server, and the VM can use whatever tools that server
+  exposes with whatever rights the credential has. Use a credential made for this, scoped as narrowly as the server
+  allows, and review which tools you enable in Hermes. Treat anything the upstream returns as untrusted input to
+  the agent. Every request is in the gateway log.
+- **Turn it off** by clearing the URL in `configure` and running `host` again: the route disappears.
+- **Host firewall apps:** if you run an outbound firewall on the Mac (Little Snitch, LuLu), allow Caddy to reach the
+  upstream's host and port only. A rule pinned to Caddy's binary checksum needs re-approving after `brew upgrade caddy`.
+  On macOS, Local Network privacy can cause the same symptom (a 502 from the gateway).
+- `verify` checks the route when it's on: it must get through (not 401, 403 or 502) and other paths under it must be 403.
+
 ## Verifying it yourself
 
 `./hermes-vm.sh verify` copies a test script into the VM and runs it **as root**, the worst case:
@@ -236,6 +266,8 @@ The build saves a [Lynis](https://cisofy.com/lynis/) report to `lynis-baseline.t
 - **The internet is open.** That's what makes the agent useful. Anything the VM holds can be sent out, so it
   holds nothing valuable. Every gateway request is logged.
 - **Ollama's chat endpoint is still reachable.** A bug there is reachable from the VM. Keep Ollama updated.
+- **The optional MCP upstream widens the gateway.** With it on, the gateway also proxies one extra server, using a
+  credential the VM can use but not read. See [Optional: one MCP upstream](#optional-one-mcp-upstream).
 - **A hypervisor escape** in VMware Fusion would bypass the VM layer. Keep Fusion updated.
 - **Shared admin account:** both VMs use the same admin username, password and SSH key. Only the Mac can log in
   to either (key-only SSH, filtered by both VMs' firewalls).

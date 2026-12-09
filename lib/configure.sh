@@ -59,6 +59,18 @@ _bad_subnet() { # _bad_subnet VALUE VMNET OTHER_SUBNET
 _bad_port()   { _valid_int "$1" 1024 65535 && [ "$1" != 11434 ] && return 1; echo "Gateway port: pick a free port from 1024 to 65535 (not 11434, Ollama's own)"; }
 _bad_model()  { [ -n "$1" ] && return 1; echo "Model: no Ollama model found. Pull one (e.g. ollama pull qwen3:14b) or type its name"; }
 
+_bad_mcp_url() { # optional; https:// (or http://) host[:port] only, no path, no credentials
+  [ -z "$1" ] && return 1
+  [[ "$1" =~ ^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$ ]] && return 1
+  echo "MCP upstream URL: use the form https://host or https://host:port (no path, no user:password); leave blank to turn it off"
+}
+_bad_mcp_prefix() {
+  [[ "$1" =~ ^[a-z][a-z0-9-]{0,30}$ ]] || { echo "MCP route name: lowercase letters, digits and hyphens, starting with a letter"; return 0; }
+  case "$1" in v1|api) echo "MCP route name: '$1' is used by the Ollama routes"; return 0 ;; esac
+  return 1
+}
+_bad_mcp_auth() { case "$1" in none|basic|bearer) return 1 ;; esac; echo "MCP credential type: none, basic or bearer"; }
+
 _config_problems() { # prints one line per invalid setting; prints nothing if all is well
   _bad_name "$VM_NAME" || true
   _bad_int "vCPUs" "$CPUS" 2 32 || true
@@ -72,6 +84,11 @@ _config_problems() { # prints one line per invalid setting; prints nothing if al
   _bad_subnet "$UPLINK_SUBNET" "$UPLINK_VMNET" "$VM_SUBNET" || true
   _bad_port "$LLM_PORT" || true
   _bad_model "$LLM_MODEL" || true
+  if [ -n "$MCP_UPSTREAM_URL" ]; then
+    _bad_mcp_url "$MCP_UPSTREAM_URL" || true
+    _bad_mcp_prefix "$MCP_UPSTREAM_PREFIX" || true
+    _bad_mcp_auth "$MCP_UPSTREAM_AUTH" || true
+  fi
 }
 
 # ---------- defaults, review screen, edit questions ----------
@@ -110,7 +127,19 @@ _config_fill_defaults() { # keep anything already saved; fill the rest with defa
   HERMES_TAG="${HERMES_TAG:-latest}"
   HEADLESS="${HEADLESS:-false}"
   ISO_SHA256="${ISO_SHA256:-}"
+  MCP_UPSTREAM_URL="${MCP_UPSTREAM_URL:-}"
+  MCP_UPSTREAM_PREFIX="${MCP_UPSTREAM_PREFIX:-upstream}"
+  MCP_UPSTREAM_AUTH="${MCP_UPSTREAM_AUTH:-none}"
   _config_derive
+}
+
+_config_show_mcp() {
+  if [ -z "$MCP_UPSTREAM_URL" ]; then
+    echo "      Off               (the gateway serves Ollama only)"
+  else
+    echo "      Upstream          $MCP_UPSTREAM_URL, credential: $MCP_UPSTREAM_AUTH (kept in the Keychain)"
+    echo "      Hermes uses       http://$VM_GW:$LLM_PORT/$MCP_UPSTREAM_PREFIX/mcp"
+  fi
 }
 
 _config_show() {
@@ -137,6 +166,8 @@ _config_show() {
     ${B}Hermes${X}
       Model             ${LLM_MODEL:-(none found)}
       Image tag         $HERMES_TAG (pinned to its digest at build time)
+    ${B}Extra MCP upstream${X}  (optional)
+$(_config_show_mcp)
 EOF
 }
 
@@ -190,6 +221,21 @@ _config_edit() {
   echo; info "${B}Hermes${X}"
   _ask_valid LLM_MODEL "Ollama model for Hermes" _bad_model
   ask HERMES_TAG "Hermes image tag" "$HERMES_TAG"
+
+  echo; info "${B}Extra MCP upstream${X}  (optional)"
+  info "${D}Lets Hermes use one MCP server on your network through the Mac's gateway, with the gateway adding the${X}"
+  info "${D}credential so it never enters the VM. The VM still has no route to your network.${X}"
+  info "${D}Leave blank for none; type - to turn it off.${X}"
+  local mcpmsg
+  while :; do
+    ask MCP_UPSTREAM_URL "MCP server base URL (https://host[:port])" "$MCP_UPSTREAM_URL"
+    [ "$MCP_UPSTREAM_URL" = "-" ] && MCP_UPSTREAM_URL=""
+    if mcpmsg=$(_bad_mcp_url "$MCP_UPSTREAM_URL"); then warn "$mcpmsg"; MCP_UPSTREAM_URL=""; else break; fi
+  done
+  if [ -n "$MCP_UPSTREAM_URL" ]; then
+    _ask_valid MCP_UPSTREAM_PREFIX "Route name on the gateway (Hermes uses /<name>/mcp)" _bad_mcp_prefix
+    _ask_valid MCP_UPSTREAM_AUTH "Credential type the server expects (none, basic or bearer)" _bad_mcp_auth
+  fi
   _config_derive
 }
 
@@ -229,6 +275,7 @@ cmd_configure() {
   ok "Settings saved to $CONFIG_FILE (readable only by you)"
 
   _configure_password
+  _configure_mcp_credential
   _configure_ssh_key
   ok "Configuration complete"
 }
@@ -254,6 +301,26 @@ _configure_password() {
   done
   pw=""
   ok "Password stored in your login Keychain (service \"$KEYCHAIN_SERVICE\", account \"$ADMIN_USER\")"
+}
+
+_configure_mcp_credential() {
+  [ -n "$MCP_UPSTREAM_URL" ] && [ "$MCP_UPSTREAM_AUTH" != none ] || return 0
+  echo; info "${B}MCP upstream credential${X}"
+  if keychain_has "$MCP_KEYCHAIN_ACCOUNT"; then
+    if ! no_default "A credential for the MCP upstream is already in your Keychain. Replace it?"; then
+      ok "Keeping the existing Keychain credential"
+      return
+    fi
+  fi
+  if [ "$MCP_UPSTREAM_AUTH" = basic ]; then info "Enter it as username:password (the gateway encodes it)."
+  else info "Enter the bearer token."; fi
+  info "macOS will ask for it twice and store it in your login Keychain. It is never written to $CONFIG_FILE."
+  while :; do
+    security add-generic-password -U -s "$KEYCHAIN_SERVICE" -a "$MCP_KEYCHAIN_ACCOUNT" \
+      -l "hermes-vm MCP upstream credential" -w && break
+    warn "Keychain didn't accept that; try again"
+  done
+  ok "Credential stored in your login Keychain (service \"$KEYCHAIN_SERVICE\", account \"$MCP_KEYCHAIN_ACCOUNT\")"
 }
 
 _configure_ssh_key() {
