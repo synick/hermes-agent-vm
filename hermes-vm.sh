@@ -69,7 +69,7 @@ ${B}Day to day${X}
   ssh            SSH into Hermes as the admin user (through the router)
   ssh-router     SSH into the router VM
   dashboard      Open Hermes's Webapp (its browser UI) over HTTPS through the router VM (only this Mac can connect),
-                 or with 'dashboard tunnel' through an SSH tunnel to a localhost port (Ctrl-C closes it). 'dashboard enable' / 'disable' switch it on or off in the VM, 'status'
+                 or with 'dashboard tunnel' through an SSH tunnel to a localhost port (Ctrl-C closes it). 'dashboard password' resets the login. 'dashboard enable' / 'disable' switch it on or off in the VM, 'status'
                  shows where it is; --port N picks the Mac-side port, --no-open skips the browser. (alias: webapp)
   setup-hermes   First run of Hermes (setup wizard), then start it
   verify         Isolation tests from inside Hermes (its own firewall on, then off)

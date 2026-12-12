@@ -183,11 +183,12 @@ from this Mac only, and Hermes's firewall accepts the Webapp's port from the rou
 ./hermes-vm.sh dashboard          # HTTPS if set up, otherwise the SSH tunnel at http://localhost:9120 (Ctrl-C closes it)
 ./hermes-vm.sh dashboard tunnel   # always the SSH tunnel
 ./hermes-vm.sh dashboard https    # turn HTTPS on later ('dashboard https off' turns it off again)
+./hermes-vm.sh dashboard password # set or reset the username (default admin) and password, then restart Hermes
 ```
 
 - **It asks for a login.** Inside the container the Webapp has to listen on every interface (so Docker's published
   port can reach it), which Hermes treats as network-facing and so requires a sign-in. `enable` runs Hermes's own
-  `hermes webapp password` for you. You'll be asked for the VM admin password once (for sudo).
+  `hermes webapp password` for you (asking for the username first, default `admin`; Hermes itself only asks for the password). You'll be asked for the VM admin password once (for sudo).
 - **`--port N`** picks a different port on the Mac if 9120 is taken; **`--no-open`** skips the browser.
 - **`dashboard status`** shows whether it is enabled and listening; **`dashboard disable`** turns it off and stops
   publishing it (a copy of the previous compose file is kept as `compose.yaml.before-dashboard` in the VM).
