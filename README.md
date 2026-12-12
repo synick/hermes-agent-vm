@@ -173,15 +173,16 @@ Hermes's size later, run `./hermes-vm.sh configure`; it applies at the next star
 
 Hermes's browser UI is the **Webapp**: the Hermes Desktop workspace (chat, agents, routines, library, files, terminal)
 served by the gateway that already runs in the container. (It replaces `hermes dashboard`, which Hermes now marks as
-deprecated.) It is never exposed to any network. You reach it over **HTTPS through the router VM**: Caddy on the router
-listens on the router's uplink address (port 443) and proxies to the Webapp in Hermes. The router's firewall accepts
-that port from this Mac only, and Hermes's firewall accepts the Webapp's port from the router only. The older **SSH
-tunnel** (to the VM's own loopback, listening only on the Mac's loopback) still works as `dashboard tunnel`.
+deprecated.) It is never exposed to any network. By default you reach it through an **SSH tunnel** to the VM's own
+loopback, listening only on the Mac's loopback. If you say yes to **Webapp over HTTPS** in `configure` (default: no),
+Caddy on the router VM also serves it on the router's uplink address (port 443). The router's firewall accepts that port
+from this Mac only, and Hermes's firewall accepts the Webapp's port from the router only.
 
 ```bash
-./hermes-vm.sh dashboard enable   # once: set a Webapp login, turn it on in Hermes, then set up HTTPS on the router (asks first)
-./hermes-vm.sh dashboard          # open https://<router uplink address> in your browser
-./hermes-vm.sh dashboard tunnel   # the SSH-tunnel route instead: http://localhost:9120; Ctrl-C closes it
+./hermes-vm.sh dashboard enable   # once: set a Webapp login, turn it on in Hermes (and set up HTTPS if you chose it)
+./hermes-vm.sh dashboard          # HTTPS if set up, otherwise the SSH tunnel at http://localhost:9120 (Ctrl-C closes it)
+./hermes-vm.sh dashboard tunnel   # always the SSH tunnel
+./hermes-vm.sh dashboard https    # turn HTTPS on later ('dashboard https off' turns it off again)
 ```
 
 - **It asks for a login.** Inside the container the Webapp has to listen on every interface (so Docker's published

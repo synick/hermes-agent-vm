@@ -63,7 +63,7 @@ CADDY
     # and load it now. The load is atomic and this SSH session is covered by "established", so it can't cut us off.
     : "${FW_FILES:?FW_FILES not set}" "${VM_GW:?VM_GW not set}" "${UPLINK_GW:?UPLINK_GW not set}" "${LLM_PORT:?LLM_PORT not set}"
     tmpfw=$(mktemp)
-    sed -e "s/@VM_GW@/${VM_GW}/g" -e "s/@HERMES_IP@/${HERMES_IP}/g" -e "s/@UPLINK_GW@/${UPLINK_GW}/g" \
+    sed -e 's/^\( *\)#HTTPS# /\1/' -e "s/@VM_GW@/${VM_GW}/g" -e "s/@HERMES_IP@/${HERMES_IP}/g" -e "s/@UPLINK_GW@/${UPLINK_GW}/g" \
         -e "s/@LLM_PORT@/${LLM_PORT}/g" "$FW_FILES/nftables.conf.tpl" > "$tmpfw"
     if grep -q '@[A-Z_]*@' "$tmpfw"; then echo "ERROR: unrendered placeholder in nftables.conf" >&2; exit 1; fi
     nft -c -f "$tmpfw"
@@ -76,6 +76,17 @@ CADDY
   disable)
     systemctl disable --now caddy >/dev/null 2>&1 || true
     log "Caddy stopped and disabled"
+    if [ -n "${FW_FILES:-}" ] && [ -f "$FW_FILES/nftables.conf.tpl" ]; then
+      # Close the HTTPS path in the router firewall too: render without the "#HTTPS# " lines.
+      tmpfw=$(mktemp)
+      sed -e '/^ *#HTTPS# /d' -e "s/@VM_GW@/${VM_GW}/g" -e "s/@HERMES_IP@/${HERMES_IP}/g" -e "s/@UPLINK_GW@/${UPLINK_GW}/g" \
+          -e "s/@LLM_PORT@/${LLM_PORT}/g" "$FW_FILES/nftables.conf.tpl" > "$tmpfw"
+      nft -c -f "$tmpfw"
+      install -m 0600 "$tmpfw" /etc/nftables.conf
+      rm -f "$tmpfw"
+      nft -f /etc/nftables.conf
+      log "Router firewall reloaded without the HTTPS rules"
+    fi
     ;;
 
   *) echo "unknown mode: $MODE" >&2; exit 2 ;;

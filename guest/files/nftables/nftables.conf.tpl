@@ -21,7 +21,7 @@ table inet hermes {
     iif "lo" accept
     udp sport 67 udp dport 68 accept                  # DHCP replies
     ip saddr $VM_GW tcp dport 22 accept               # SSH only via the router (the Mac's hop)
-    ip saddr $VM_GW tcp dport 9120 accept             # the Webapp, only from the router's HTTPS proxy (if enabled)
+    #HTTPS# ip saddr $VM_GW tcp dport 9120 accept             # the Webapp, only from the router's HTTPS proxy (WEBAPP_HTTPS=yes)
     limit rate 6/minute log prefix "nft-in-drop: " level info
   }
 

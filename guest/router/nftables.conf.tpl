@@ -9,7 +9,7 @@ define MAC        = @UPLINK_GW@
 define LAN_IP     = @VM_GW@
 define HERMES     = @HERMES_IP@
 define LLM_PORT   = @LLM_PORT@
-define DASH_PORT  = 9120   # the Hermes Webapp, reached only by the router's own HTTPS proxy (nothing listens until `dashboard enable`)
+define DASH_PORT  = 9120   # the Hermes Webapp, reached only by the router's own HTTPS proxy (only if WEBAPP_HTTPS=yes)
 
 table inet router {
   set nonpublic4 {
@@ -26,7 +26,7 @@ table inet router {
     ct state invalid drop
     iif "lo" accept
     iifname "wan" ip saddr $MAC tcp dport 22 accept             # admin SSH, from the Mac only
-    iifname "wan" ip saddr $MAC tcp dport 443 accept            # the Webapp over HTTPS, from the Mac only
+    #HTTPS# iifname "wan" ip saddr $MAC tcp dport 443 accept            # the Webapp over HTTPS, from the Mac only (WEBAPP_HTTPS=yes)
     iifname "lan" udp sport 68 udp dport 67 accept              # DHCP for Hermes
     meta pkttype { broadcast, multicast } drop                   # LAN chatter (discovery etc.): drop, don't log
     limit rate 6/minute log prefix "router-in-drop: " level info
@@ -53,7 +53,7 @@ table inet router {
     meta nfproto ipv6 drop
     oifname "lan" udp sport 67 accept                           # DHCP offers to Hermes
     oifname "lan" ip daddr $HERMES tcp dport 22 accept          # the Mac's SSH hop into Hermes
-    oifname "lan" ip daddr $HERMES tcp dport $DASH_PORT accept # the HTTPS proxy -> the Webapp
+    #HTTPS# oifname "lan" ip daddr $HERMES tcp dport $DASH_PORT accept # the HTTPS proxy -> the Webapp (WEBAPP_HTTPS=yes)
     oifname "lan" drop                                          # nothing else towards Hermes
     ip daddr @nonpublic4 limit rate 6/minute log prefix "router-out-local: " level warn
     ip daddr @nonpublic4 drop                                   # the router itself stays off local networks too

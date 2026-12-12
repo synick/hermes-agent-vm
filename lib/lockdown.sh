@@ -96,7 +96,7 @@ _configure_router() {
   local rc=0
   vm_sudo --router "env VM_GW='$VM_GW' HERMES_IP='$HERMES_IP' UPLINK_GW='$UPLINK_GW' UPLINK_NAT='$UPLINK_NAT' \
       ROUTER_WAN_IP='$ROUTER_WAN_IP' ROUTER_WAN_MAC='$(_router_wan_mac)' ROUTER_LAN_MAC='$ROUTER_LAN_MAC' \
-      LLM_PORT='$LLM_PORT' DNS_SERVERS='$DNS_SERVERS' FW_FILES=/tmp/hermes-router bash /tmp/hermes-router/60-router.sh" || rc=$?
+      LLM_PORT='$LLM_PORT' DNS_SERVERS='$DNS_SERVERS' WEBAPP_HTTPS='${WEBAPP_HTTPS:-no}' FW_FILES=/tmp/hermes-router bash /tmp/hermes-router/60-router.sh" || rc=$?
   vm_ssh --router -o BatchMode=yes "rm -rf /tmp/hermes-router /tmp/hermes-router.tgz" || true
   [ "$rc" -eq 0 ] || die "Configuring the router failed (see above); nothing was changed on it"
   ok "Router configured: Hermes gets the internet and the Ollama gateway, nothing local (active from its next boot)"
@@ -116,7 +116,7 @@ _apply_guest_firewall() {
   vm_ssh -o BatchMode=yes "rm -rf /tmp/hermes-fw && mkdir -p /tmp/hermes-fw && tar -xzf /tmp/hermes-fw.tgz -C /tmp/hermes-fw" \
     || die "Couldn't copy the firewall files to Hermes"
   local rc=0
-  vm_sudo "env VM_GW='$VM_GW' LLM_PORT='$LLM_PORT' FW_FILES=/tmp/hermes-fw bash /tmp/hermes-fw/30-firewall.sh" || rc=$?
+  vm_sudo "env VM_GW='$VM_GW' LLM_PORT='$LLM_PORT' WEBAPP_HTTPS='${WEBAPP_HTTPS:-no}' FW_FILES=/tmp/hermes-fw bash /tmp/hermes-fw/30-firewall.sh" || rc=$?
   vm_ssh -o BatchMode=yes "rm -rf /tmp/hermes-fw /tmp/hermes-fw.tgz" || true
   [ "$rc" -eq 0 ] || die "Applying Hermes's firewall failed (see above)"
   ok "Hermes firewall active: SSH only via the router; out: internet + Ollama gateway, no local networks"

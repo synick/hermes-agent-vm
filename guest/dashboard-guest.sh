@@ -2,7 +2,8 @@
 # Runs INSIDE the Hermes VM as root (copied in and removed by `hermes-vm.sh dashboard`).
 #   dashboard-guest.sh status    prints "enabled=yes|no listening=yes|no legacy=yes|no"
 #   dashboard-guest.sh enable    serve the Hermes Webapp on the VM's loopback (127.0.0.1:9120) and, for the router's HTTPS proxy,
-#                                on the VM's private-network address (HERMES_IP env, firewalled to the router), and recreate the container
+#                                only when WEBAPP_HTTPS=yes, on the VM's private-network address too (HERMES_IP env, firewalled
+#                                to the router), and recreate the container
 #   dashboard-guest.sh disable   stop serving it
 # The Webapp is the browser version of Hermes Desktop, served by the gateway that already runs in the container. It is
 # on when webapp.enabled is true in the container's config.yaml, and it must bind 0.0.0.0 inside the container for
@@ -12,6 +13,7 @@
 set -euo pipefail
 MODE=${1:?mode: status | enable | disable}
 HERMES_IP=${HERMES_IP:?HERMES_IP not set}
+HTTPS=${WEBAPP_HTTPS:-no}
 COMPOSE=/home/hermes/hermes/compose.yaml
 PORT=9120
 HUID=$(id -u hermes)
@@ -26,6 +28,8 @@ is_enabled() { grep -qE '^    ports:$' "$COMPOSE" && grep -qE "$PORT_ON" "$COMPO
 # The second published address, for the router's HTTPS proxy.
 LAN_LINE="      - \"$HERMES_IP:9120:9120\""
 has_lan() { grep -qxF "$LAN_LINE" "$COMPOSE"; }
+# The second address is published exactly when HTTPS through the router is wanted.
+lan_ok() { if [ "$HTTPS" = yes ]; then has_lan; else ! has_lan; fi; }
 is_legacy() { grep -qE "$LEGACY_ON" "$COMPOSE"; }
 # Any HTTP answer through the published port means the Webapp is up (000 = nothing answered).
 is_listening() {
@@ -50,7 +54,7 @@ case "$MODE" in
     ;;
 
   enable)
-    if is_enabled && has_lan && ! is_legacy; then echo "Already enabled in $COMPOSE"; exit 0; fi
+    if is_enabled && lan_ok && ! is_legacy; then echo "Already enabled in $COMPOSE"; exit 0; fi
     # Only toggle what the build wrote (or what an earlier version of this script left). A hand-edited file may differ.
     if ! grep -qE '^    #? ?ports:$' "$COMPOSE" || ! grep -qE '^ +(# +)?- "127\.0\.0\.1:(9119|9120):(9119|9120)"$' "$COMPOSE"; then
       echo "ERROR: $COMPOSE doesn't have the dashboard's ports block." >&2
@@ -64,17 +68,23 @@ case "$MODE" in
       -e 's~^    #   - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~      - "127.0.0.1:9120:9120"~' \
       -e 's~^      - "127\.0\.0\.1:9119:9119"$~      - "127.0.0.1:9120:9120"~' "$COMPOSE"
     if is_legacy; then sed -i "${LEGACY_OFF[@]}" "$COMPOSE"; fi
-    # Also publish on the private-network address (the router's HTTPS proxy reaches it there; Hermes's firewall lets only the router in).
-    has_lan || sed -i "/^      - \"127\.0\.0\.1:9120:9120\"$/a\\
+    # HTTPS wanted: also publish on the private-network address (the router's proxy reaches it there; Hermes's firewall
+    # lets only the router in). Not wanted: make sure that line is gone.
+    if [ "$HTTPS" = yes ]; then
+      has_lan || sed -i "/^      - \"127\.0\.0\.1:9120:9120\"$/a\\
 $LAN_LINE" "$COMPOSE"
+    else
+      sed -i "\\~^ *- \"$HERMES_IP:9120:9120\"$~d" "$COMPOSE"
+    fi
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
     validate || restore_and_fail "the edited compose file isn't valid"
-    is_enabled && has_lan || restore_and_fail "the edit didn't produce the expected ports block"
+    is_enabled && lan_ok || restore_and_fail "the edit didn't produce the expected ports block"
     # Serve the Webapp on every interface *inside* the container; the published port keeps it on the VM's loopback.
     in_container hermes config set webapp.host 0.0.0.0 && in_container hermes config set webapp.port "$PORT" \
       && in_container hermes config set webapp.enabled true || restore_and_fail "couldn't set the Webapp's config"
     recreate || restore_and_fail "Docker couldn't start Hermes with the Webapp published"
-    echo "Enabled: the Webapp is published on the VM's 127.0.0.1:$PORT and $HERMES_IP:$PORT (the latter only the router may reach)"
+    echo "Enabled: the Webapp is published on the VM's 127.0.0.1:$PORT"
+    if [ "$HTTPS" = yes ]; then echo "Also published on $HERMES_IP:$PORT, which only the router may reach"; fi
     ;;
 
   disable)

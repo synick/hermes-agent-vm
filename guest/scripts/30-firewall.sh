@@ -6,7 +6,9 @@ log() { echo "==> [30-firewall] $*"; }
 : "${VM_GW:?VM_GW not set}" "${LLM_PORT:?LLM_PORT not set}"
 
 log "Rendering /etc/nftables.conf (gateway ${VM_GW}:${LLM_PORT})"
-sed -e "s/@VM_GW@/${VM_GW}/g" -e "s/@LLM_PORT@/${LLM_PORT}/g" \
+# Lines marked "#HTTPS# " (the router's HTTPS proxy reaching the Webapp) are kept only when WEBAPP_HTTPS=yes.
+if [ "${WEBAPP_HTTPS:-no}" = yes ]; then https_sed='s/^\( *\)#HTTPS# /\1/'; else https_sed='/^ *#HTTPS# /d'; fi
+sed -e "$https_sed" -e "s/@VM_GW@/${VM_GW}/g" -e "s/@LLM_PORT@/${LLM_PORT}/g" \
   "$F/nftables/nftables.conf.tpl" > /etc/nftables.conf
 chmod 0600 /etc/nftables.conf
 
