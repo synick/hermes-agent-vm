@@ -130,6 +130,7 @@ _config_fill_defaults() { # keep anything already saved; fill the rest with defa
   MCP_UPSTREAM_URL="${MCP_UPSTREAM_URL:-}"
   MCP_UPSTREAM_PREFIX="${MCP_UPSTREAM_PREFIX:-upstream}"
   MCP_UPSTREAM_AUTH="${MCP_UPSTREAM_AUTH:-none}"
+  WEBAPP_HTTPS="${WEBAPP_HTTPS:-no}"
   _config_derive
 }
 
@@ -166,6 +167,8 @@ _config_show() {
     ${B}Hermes${X}
       Model             ${LLM_MODEL:-(none found)}
       Image tag         $HERMES_TAG (pinned to its digest at build time)
+    ${B}Webapp over HTTPS${X}  (optional)
+      $([ "${WEBAPP_HTTPS:-no}" = yes ] && echo "On: the router VM serves Hermes's browser UI over HTTPS to this Mac only" || echo "Off: the browser UI is reached through an SSH tunnel; the router opens no extra port")
     ${B}Extra MCP upstream${X}  (optional)
 $(_config_show_mcp)
 EOF
@@ -236,6 +239,14 @@ _config_edit() {
     _ask_valid MCP_UPSTREAM_PREFIX "Route name on the gateway (Hermes uses /<name>/mcp)" _bad_mcp_prefix
     _ask_valid MCP_UPSTREAM_AUTH "Credential type the server expects (none, basic or bearer)" _bad_mcp_auth
   fi
+
+  echo; info "${B}Webapp over HTTPS${X}  (optional)"
+  info "${D}Hermes's browser UI (the Webapp) is normally reached through an SSH tunnel. Say yes to also let the router VM${X}"
+  info "${D}serve it over HTTPS to this Mac only. That opens tcp 443 on the router (from this Mac) and installs a web${X}"
+  info "${D}proxy (Caddy) on the router, which is otherwise SSH-only. Skip this if you don't want that.${X}"
+  local show_https="y/N"; [ "${WEBAPP_HTTPS:-no}" = yes ] && show_https="Y/n"
+  local a_https=""; read -r -p "    Serve the Webapp over HTTPS through the router? [$show_https]: " a_https || true
+  case "$a_https" in [yY]*) WEBAPP_HTTPS=yes ;; [nN]*) WEBAPP_HTTPS=no ;; esac
   _config_derive
 }
 

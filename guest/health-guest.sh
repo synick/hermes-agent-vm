@@ -208,9 +208,11 @@ if [ "$ROLE" = hermes ]; then
     [ -z "$binds" ] && result "No host paths mounted" pass || result "No host paths mounted" fail "$binds"
     ports=$(insp '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{$p}}@{{.HostIp}} {{end}}{{end}}')
     bad_ports=""
-    for p in $ports; do case "${p#*@}" in 127.0.0.1) ;; *) bad_ports="$bad_ports $p" ;; esac; done
-    [ -z "$bad_ports" ] && result "Ports published to localhost only" pass "${ports:-none}" \
-                        || result "Ports published to localhost only" fail "$bad_ports"
+    # Loopback, or this VM's own private-network address (the Webapp, which only the router's HTTPS proxy may reach).
+    vm_ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/,"",$4); print $4; exit}')
+    for p in $ports; do case "${p#*@}" in 127.0.0.1) ;; *) [ -n "$vm_ip" ] && [ "${p#*@}" = "$vm_ip" ] || bad_ports="$bad_ports $p" ;; esac; done
+    [ -z "$bad_ports" ] && result "Ports published to loopback or the router link only" pass "${ports:-none}" \
+                        || result "Ports published to loopback or the router link only" fail "$bad_ports"
     pids=$(insp '{{.HostConfig.PidsLimit}}')
     [ "${pids:-0}" -gt 0 ] 2>/dev/null && result "PID limit set" pass "$pids" || result "PID limit set" fail
     mem=$(insp '{{.HostConfig.Memory}}')

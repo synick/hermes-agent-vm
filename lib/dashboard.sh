@@ -1,11 +1,15 @@
 # shellcheck shell=bash
 # dashboard: reach the Hermes Webapp (the browser version of Hermes Desktop; it replaces the deprecated `hermes
-# dashboard`) from the Mac through an SSH tunnel, and switch it on or off in the VM.
+# dashboard`) from the Mac, and switch it on or off in the VM. Two ways in (HTTPS only if WEBAPP_HTTPS=yes, asked by
+# `configure`, or turned on with `dashboard https`):
 #
-#   Mac 127.0.0.1:PORT ──[ssh -L, via the router]──> Hermes VM 127.0.0.1:9120 ──> the Webapp served by the Hermes gateway
+#   HTTPS (opt-in):  Mac ──https://<router uplink address>──> Caddy on the router VM ──> Hermes VM <HERMES_IP>:9121
+#                    The router's firewall accepts port 443 from the Mac only; Hermes's firewall accepts 9121 from the
+#                    router only. The router's certificate is self-signed; the Mac trusts that one certificate.
+#   Tunnel (`dashboard tunnel`): Mac 127.0.0.1:PORT ──[ssh -L, via the router]──> Hermes VM 127.0.0.1:9120
 #
-# The Webapp is never published beyond the VM's own loopback, so the SSH tunnel is the only way in, and the tunnel
-# only listens on the Mac's loopback. Hermes also makes it ask for a sign-in (it must listen on 0.0.0.0 inside the
+# Nothing else can reach the Webapp: the VM's published ports are its own loopback and its router-facing address, and
+# the tunnel only listens on the Mac's loopback. Hermes also makes it ask for a sign-in (it must listen on 0.0.0.0 inside the
 # container, which Hermes treats as network-facing), and `dashboard enable` helps you set that.
 
 DASH_VM_PORT=9120
@@ -14,7 +18,7 @@ DASH_VM_PORT=9120
 _dash_guest() {
   local rc=0
   vm_scp "$REPO/guest/dashboard-guest.sh" /tmp/hermes-dashboard.sh || die "Couldn't copy the dashboard helper into Hermes"
-  vm_sudo "bash /tmp/hermes-dashboard.sh $1" || rc=$?
+  vm_sudo "env HERMES_IP='$HERMES_IP' WEBAPP_HTTPS='${WEBAPP_HTTPS:-no}' bash /tmp/hermes-dashboard.sh $1" || rc=$?
   vm_ssh -o BatchMode=yes "rm -f /tmp/hermes-dashboard.sh" || true
   return "$rc"
 }
@@ -28,23 +32,96 @@ _dash_state() {
   DASH_LEGACY=$(printf '%s' "$out" | sed -n 's/.*legacy=\([a-z]*\).*/\1/p')
 }
 
+# _dash_router MODE : run guest/router/70-dashboard-https.sh as root on the router VM. Prints its output.
+_dash_router() {
+  local rc=0
+  vm_running router || die "The router VM isn't running. Start it with: ./hermes-vm.sh start"
+  _push_bundle --router hermes-dash "$REPO/guest/router/70-dashboard-https.sh" "$REPO/guest/router/nftables.conf.tpl"
+  vm_ssh --router -o BatchMode=yes "rm -rf /tmp/hermes-dash && mkdir -p /tmp/hermes-dash && tar -xzf /tmp/hermes-dash.tgz -C /tmp/hermes-dash" \
+    || die "Couldn't copy the HTTPS helper to the router"
+  vm_sudo --router "env HERMES_IP='$HERMES_IP' ROUTER_WAN_IP='$ROUTER_WAN_IP' VM_GW='$VM_GW' UPLINK_GW='$UPLINK_GW' LLM_PORT='$LLM_PORT' \
+      FW_FILES=/tmp/hermes-dash bash /tmp/hermes-dash/70-dashboard-https.sh $1" || rc=$?
+  vm_ssh --router -o BatchMode=yes "rm -rf /tmp/hermes-dash /tmp/hermes-dash.tgz" || true
+  return "$rc"
+}
+
+DASH_CERT="$CONFIG_DIR/dashboard-router.crt"
+_dash_url() { printf 'https://%s' "$ROUTER_WAN_IP"; }
+
+# _dash_https_state : sets DASH_HTTPS (yes|no): is the router serving HTTPS for the Webapp?
+_dash_https_state() {
+  local out
+  [ "${WEBAPP_HTTPS:-no}" = yes ] && vm_running router || { DASH_HTTPS=no; return 0; }
+  out=$(_dash_router status 2>/dev/null) || { DASH_HTTPS=no; return 0; }
+  DASH_HTTPS=$(printf '%s' "$out" | sed -n 's/.*https=\([a-z]*\).*/\1/p'); DASH_HTTPS=${DASH_HTTPS:-no}
+}
+
+# _dash_https_enable : make the router proxy HTTPS to the Webapp, and make the Mac trust the router's one certificate.
+_dash_https_enable() {
+  local previous=${WEBAPP_HTTPS:-no}
+  say "HTTPS to the Webapp, through the router VM"
+  info "This will:"
+  info "  1. add one rule to Hermes's firewall: the router may reach the Webapp's port (9121), nothing else new"
+  info "  2. install Caddy on the router VM (from Ubuntu's repositories), with a self-signed certificate for $ROUTER_WAN_IP"
+  info "  3. load the router firewall that accepts HTTPS (port 443) from this Mac only, and the Mac's pf rule for it"
+  info "  4. trust that one certificate (not a certificate authority) in your login keychain, so the browser accepts it"
+  yes_default "Continue?" || return 1
+  if [ "$previous" != yes ]; then WEBAPP_HTTPS=yes; save_config; fi
+  _apply_guest_firewall
+  # Publish the Webapp on Hermes's router-facing address as well (a no-op if it already is).
+  _dash_guest enable || die "Couldn't publish the Webapp to the router (see above)"
+  info "Updating the Mac's pf rules (your Mac password, for sudo)"
+  export_config   # the templates read the settings from the environment (as `host` does)
+  _host_pf        # not behind "||": that would switch off errexit inside it, so a failed render could go unnoticed
+  _dash_router enable || die "Setting up HTTPS on the router failed (see above). Nothing on the Mac was changed."
+  vm_ssh --router -o BatchMode=yes "cat /etc/caddy/dashboard.crt" > "$DASH_CERT.new" \
+    || die "Couldn't read the router's certificate"
+  grep -q 'BEGIN CERTIFICATE' "$DASH_CERT.new" || die "The router's certificate looks wrong; not trusting it"
+  mv "$DASH_CERT.new" "$DASH_CERT"
+  info "Trusting that certificate for this Mac's login keychain (macOS will ask for your password)."
+  security add-trusted-cert -r trustRoot -p ssl -k "$HOME/Library/Keychains/login.keychain-db" "$DASH_CERT" \
+    || die "Couldn't trust the certificate. HTTPS is up on the router, but the browser will warn; or use: ./hermes-vm.sh dashboard tunnel"
+  if curl -s -o /dev/null -m 8 --cacert "$DASH_CERT" -w '%{http_code}' "$(_dash_url)/" | grep -qv '^000$'; then
+    ok "HTTPS works: $(_dash_url)"
+  else
+    warn "Set up, but $(_dash_url) didn't answer from this Mac. Is Hermes up and the Webapp enabled? ./hermes-vm.sh dashboard status"
+  fi
+}
+
+# _dash_set_login MODE : set the Webapp's username and password in Hermes. MODE 'restart' also restarts Hermes, which
+# only reads the sign-in when it starts ('no-restart' when the caller recreates the container anyway).
+# `hermes webapp password` asks for the password only, so the username is asked here and passed with --username.
+_dash_set_login() {
+  local mode=$1 DASH_USER="" cmd
+  ask DASH_USER "Webapp username" "admin"
+  case "$DASH_USER" in ''|-*|*[!A-Za-z0-9._@-]*) warn "Username: letters, digits and . _ @ - only (not starting with -)"; return 1 ;; esac
+  info "You'll be asked for the VM admin password once (for sudo), then for the new Webapp password, twice."
+  offer_password_clipboard
+  cmd="cd ~/hermes && docker compose exec -u hermes hermes hermes webapp password --username $DASH_USER"
+  [ "$mode" != restart ] || cmd="$cmd && docker compose restart hermes"
+  vm_ssh -t "sudo machinectl shell hermes@ /bin/bash -lc '$cmd'" || return 1
+  info "Sign in as: $DASH_USER  (the output above should say the sign-in was set for that user)"
+}
+
 _dash_enable() {
   say "Enable the Hermes Webapp"
   info "This will:"
   info "  1. let you set the Webapp's username and password (Hermes makes it ask for a sign-in)"
-  info "  2. turn the Webapp on in Hermes and publish it on Hermes's own loopback only (127.0.0.1:$DASH_VM_PORT inside the VM)"
+  info "  2. turn the Webapp on in Hermes and publish it on Hermes's own loopback (for the SSH tunnel)"
   [ "${DASH_LEGACY:-no}" != yes ] || info "  3. switch off the old, deprecated dashboard (port 9119) that an earlier version of this tool enabled"
   info "  Then recreate the Hermes container (a few seconds; its data is kept)."
-  info "Nothing is opened to your network: the only way in is the SSH tunnel from this Mac."
+  [ "${WEBAPP_HTTPS:-no}" != yes ] || info "Then (next step, asks again) HTTPS through the router VM, reachable from this Mac only."
   yes_default "Continue?" || return 1
   if yes_default "Set or change the Webapp login now?"; then
-    info "You'll be asked for the VM admin password once (for sudo), then for the Webapp's username and password."
-    offer_password_clipboard
-    vm_ssh -t "sudo machinectl shell hermes@ /bin/bash -lc 'cd ~/hermes && docker compose exec -u hermes hermes hermes webapp password'" \
-      || die "Setting the Webapp login failed, so nothing was enabled. Run: ./hermes-vm.sh dashboard enable"
+    _dash_set_login no-restart || die "Setting the Webapp login failed, so nothing was enabled. Run: ./hermes-vm.sh dashboard enable"
   fi
   _dash_guest enable || die "Couldn't enable the Webapp (see above). Nothing else was changed."
-  ok "Webapp enabled. Open it with: ./hermes-vm.sh dashboard"
+  ok "Webapp enabled in Hermes"
+  if [ "${WEBAPP_HTTPS:-no}" = yes ]; then
+    _dash_https_enable || info "Skipped HTTPS. Open it through the SSH tunnel with: ./hermes-vm.sh dashboard tunnel"
+  else
+    info "Open it with: ./hermes-vm.sh dashboard  (SSH tunnel). For HTTPS through the router instead: ./hermes-vm.sh dashboard https"
+  fi
 }
 
 # _dash_wait_listening : after (re)starting Hermes, give the Webapp up to ~45 seconds to come up.
@@ -113,7 +190,7 @@ _dash_tunnel() {
   _dash_port_must_be_free "$port"
   say "Hermes Webapp"
   ok "Tunnel: $url on this Mac (loopback only) -> the Webapp in Hermes, through the router"
-  info "Sign in with the username and password you set with: ./hermes-vm.sh dashboard enable"
+  info "Sign in with your Webapp login (forgotten? ./hermes-vm.sh dashboard password)"
   info "Press Ctrl-C to close the tunnel."
   if [ "$open_it" = yes ]; then
     # Open the browser once the tunnel is accepting connections (up to 20 seconds).
@@ -131,19 +208,33 @@ _dash_tunnel() {
 
 cmd_dashboard() {
   local sub=open port=$DASH_VM_PORT open_it=yes
-  case "${1:-}" in enable|disable|status|open) sub=$1; shift ;; esac
+  case "${1:-}" in enable|disable|status|open|tunnel|https|password) sub=$1; shift ;; esac
+  if [ "$sub" = https ] && [ "${1:-}" = off ]; then sub=https-off; shift; fi
   while [ $# -gt 0 ]; do
     case "$1" in
       --port)    [ -n "${2:-}" ] || die "--port needs a number"; port=$2; shift 2 ;;
       --port=*)  port=${1#--port=}; shift ;;
       --no-open) open_it=no; shift ;;
-      *)         die "Unknown option '$1'. Usage: ./hermes-vm.sh dashboard [enable|disable|status] [--port N] [--no-open]" ;;
+      *)         die "Unknown option '$1'. Usage: ./hermes-vm.sh dashboard [enable|disable|status|password|tunnel|https [off]] [--port N] [--no-open]" ;;
     esac
   done
   _valid_int "$port" 1024 65535 || die "--port: pick a number from 1024 to 65535"
 
   load_config; _require_vm; ensure_agent_key
   vm_running hermes || die "Hermes isn't running. Start it with: ./hermes-vm.sh start"
+
+  if [ "$sub" = open ]; then
+    _dash_https_state
+    if [ "$DASH_HTTPS" = yes ]; then
+      say "Hermes Webapp"
+      ok "$(_dash_url) (HTTPS through the router; only this Mac can connect)"
+      info "Sign in with your Webapp login (forgotten? ./hermes-vm.sh dashboard password)"
+      if [ "$open_it" = yes ]; then open "$(_dash_url)"; fi
+      return 0
+    fi
+    [ "${WEBAPP_HTTPS:-no}" != yes ] || info "HTTPS isn't set up on the router (./hermes-vm.sh dashboard https); using the SSH tunnel."
+    sub=tunnel
+  fi
 
   case "$sub" in
     enable)
@@ -157,7 +248,8 @@ cmd_dashboard() {
       _dash_state
       { [ "$DASH_ENABLED" = yes ] || [ "$DASH_LEGACY" = yes ]; } || { ok "The Webapp isn't enabled"; return 0; }
       _dash_guest disable || die "Couldn't disable the Webapp (see above)"
-      ok "Webapp disabled: nothing is served or published from the VM any more"
+      if vm_running router; then _dash_router disable || warn "Couldn't stop HTTPS on the router; run disable again with the router up"; fi
+      ok "Webapp disabled: nothing is served or published from the VM any more, and the router no longer serves HTTPS"
       ;;
     status)
       _dash_state
@@ -165,9 +257,33 @@ cmd_dashboard() {
       info "Enabled in the VM:   $DASH_ENABLED"
       info "Listening in the VM: $DASH_LISTENING (on its own loopback, port $DASH_VM_PORT)"
       [ "$DASH_LEGACY" != yes ] || warn "The old, deprecated dashboard (port 9119) is still on; './hermes-vm.sh dashboard enable' switches to the Webapp"
-      info "Reach it from this Mac with: ./hermes-vm.sh dashboard"
+      _dash_https_state
+      info "HTTPS on the router:  $DASH_HTTPS ($(_dash_url), this Mac only)"
+      info "Reach it from this Mac with: ./hermes-vm.sh dashboard   (or the SSH tunnel: ./hermes-vm.sh dashboard tunnel)"
       ;;
-    open)
+    password)
+      _dash_state
+      [ "$DASH_ENABLED" = yes ] || die "The Webapp isn't enabled yet. Run: ./hermes-vm.sh dashboard enable"
+      say "Webapp login"
+      info "Sets the username and password, then restarts Hermes so they take effect."
+      _dash_set_login restart || die "Setting the Webapp login failed (see above)"
+      ;;
+    https-off)
+      WEBAPP_HTTPS=no; save_config
+      _dash_router disable || die "Couldn't turn HTTPS off on the router (see above)"
+      _apply_guest_firewall
+      _dash_state
+      [ "$DASH_ENABLED" != yes ] || _dash_guest enable || die "Couldn't stop publishing the Webapp to the router (see above)"
+      rm -f "$DASH_CERT"
+      ok "HTTPS is off: the router no longer serves it. Use: ./hermes-vm.sh dashboard  (SSH tunnel)"
+      info "To drop the old certificate from your Keychain, delete 'hermes-router' in Keychain Access."
+      ;;
+    https)
+      _dash_state
+      [ "$DASH_ENABLED" = yes ] || die "The Webapp isn't enabled yet. Run: ./hermes-vm.sh dashboard enable"
+      _dash_https_enable
+      ;;
+    tunnel)
       # A tunnel of ours is already up on this port (say, in another terminal tab): reuse it and open the browser again.
       _dash_port_owner "$port"
       if [ "$DASH_OWNER" = ours ]; then _dash_reuse "$port" "$open_it"; return 0; fi

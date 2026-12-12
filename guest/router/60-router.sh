@@ -10,7 +10,9 @@ for v in VM_GW HERMES_IP UPLINK_GW UPLINK_NAT ROUTER_WAN_IP ROUTER_WAN_MAC ROUTE
 done
 
 log "Firewall: render and syntax-check /etc/nftables.conf"
-sed -e "s/@VM_GW@/${VM_GW}/g" -e "s/@HERMES_IP@/${HERMES_IP}/g" -e "s/@UPLINK_GW@/${UPLINK_GW}/g" \
+# Lines marked "#HTTPS# " (the Webapp's HTTPS path) are kept only when WEBAPP_HTTPS=yes, and dropped otherwise.
+if [ "${WEBAPP_HTTPS:-no}" = yes ]; then https_sed='s/^\( *\)#HTTPS# /\1/'; else https_sed='/^ *#HTTPS# /d'; fi
+sed -e "$https_sed" -e "s/@VM_GW@/${VM_GW}/g" -e "s/@HERMES_IP@/${HERMES_IP}/g" -e "s/@UPLINK_GW@/${UPLINK_GW}/g" \
     -e "s/@LLM_PORT@/${LLM_PORT}/g" "$F/nftables.conf.tpl" > /tmp/router-nftables.conf
 if grep -q '@[A-Z_]*@' /tmp/router-nftables.conf; then echo "ERROR: unrendered placeholder in nftables.conf" >&2; exit 1; fi
 nft -c -f /tmp/router-nftables.conf

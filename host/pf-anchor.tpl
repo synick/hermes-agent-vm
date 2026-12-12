@@ -20,6 +20,8 @@ table <nonpublic4> const { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, \
 
 # 0. Mac -> router SSH (admin, and the hop into Hermes). Keeps state so the VM's replies are allowed back.
 pass out quick proto tcp from $vm_gw to $vm_net port 22 keep state
+# 0b. Mac -> router HTTPS (the Hermes Webapp). Same reason: keep state so the replies get back past rule 4.
+pass out quick proto tcp from $vm_gw to $vm_net port 443 keep state
 
 # 1. DHCP within the VM network only (before anti-spoof: a DHCP request comes from 0.0.0.0).
 pass in quick proto udp from any port 68 to { 255.255.255.255, $vm_net } port 67
