@@ -3,8 +3,8 @@
 # dashboard`) from the Mac, and switch it on or off in the VM. Two ways in (HTTPS only if WEBAPP_HTTPS=yes, asked by
 # `configure`, or turned on with `dashboard https`):
 #
-#   HTTPS (opt-in):  Mac ──https://<router uplink address>──> Caddy on the router VM ──> Hermes VM <HERMES_IP>:9120
-#                    The router's firewall accepts port 443 from the Mac only; Hermes's firewall accepts 9120 from the
+#   HTTPS (opt-in):  Mac ──https://<router uplink address>──> Caddy on the router VM ──> Hermes VM <HERMES_IP>:9121
+#                    The router's firewall accepts port 443 from the Mac only; Hermes's firewall accepts 9121 from the
 #                    router only. The router's certificate is self-signed; the Mac trusts that one certificate.
 #   Tunnel (`dashboard tunnel`): Mac 127.0.0.1:PORT ──[ssh -L, via the router]──> Hermes VM 127.0.0.1:9120
 #
@@ -61,7 +61,7 @@ _dash_https_enable() {
   local previous=${WEBAPP_HTTPS:-no}
   say "HTTPS to the Webapp, through the router VM"
   info "This will:"
-  info "  1. add one rule to Hermes's firewall: the router may reach the Webapp's port (9120), nothing else new"
+  info "  1. add one rule to Hermes's firewall: the router may reach the Webapp's port (9121), nothing else new"
   info "  2. install Caddy on the router VM (from Ubuntu's repositories), with a self-signed certificate for $ROUTER_WAN_IP"
   info "  3. load the router firewall that accepts HTTPS (port 443) from this Mac only, and the Mac's pf rule for it"
   info "  4. trust that one certificate (not a certificate authority) in your login keychain, so the browser accepts it"
@@ -71,7 +71,8 @@ _dash_https_enable() {
   # Publish the Webapp on Hermes's router-facing address as well (a no-op if it already is).
   _dash_guest enable || die "Couldn't publish the Webapp to the router (see above)"
   info "Updating the Mac's pf rules (your Mac password, for sudo)"
-  _host_pf || warn "Couldn't update the Mac's pf rules; run: ./hermes-vm.sh host"
+  export_config   # the templates read the settings from the environment (as `host` does)
+  _host_pf        # not behind "||": that would switch off errexit inside it, so a failed render could go unnoticed
   _dash_router enable || die "Setting up HTTPS on the router failed (see above). Nothing on the Mac was changed."
   vm_ssh --router -o BatchMode=yes "cat /etc/caddy/dashboard.crt" > "$DASH_CERT.new" \
     || die "Couldn't read the router's certificate"

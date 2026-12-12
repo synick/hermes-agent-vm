@@ -16,6 +16,9 @@ HERMES_IP=${HERMES_IP:?HERMES_IP not set}
 HTTPS=${WEBAPP_HTTPS:-no}
 COMPOSE=/home/hermes/hermes/compose.yaml
 PORT=9120
+# The router-facing address gets its own host port. Rootless Docker (inferred from its error on a real VM) also binds
+# 127.0.0.1:<host port> for it, so reusing 9120 fails with "address already in use" next to the loopback line.
+LAN_PORT=9121
 HUID=$(id -u hermes)
 as_hermes() { runuser -u hermes -- env XDG_RUNTIME_DIR="/run/user/$HUID" DOCKER_HOST="unix:///run/user/$HUID/docker.sock" "$@"; }
 in_container() { as_hermes docker exec -u hermes hermes "$@"; }
@@ -26,7 +29,7 @@ PORT_ON='^      - "127\.0\.0\.1:9120:9120"$'
 LEGACY_ON='^      - "127\.0\.0\.1:9119:9119"$|^      HERMES_DASHBOARD: "1"$'
 is_enabled() { grep -qE '^    ports:$' "$COMPOSE" && grep -qE "$PORT_ON" "$COMPOSE"; }
 # The second published address, for the router's HTTPS proxy.
-LAN_LINE="      - \"$HERMES_IP:9120:9120\""
+LAN_LINE="      - \"$HERMES_IP:$LAN_PORT:9120\""
 has_lan() { grep -qxF "$LAN_LINE" "$COMPOSE"; }
 # The second address is published exactly when HTTPS through the router is wanted.
 lan_ok() { if [ "$HTTPS" = yes ]; then has_lan; else ! has_lan; fi; }
@@ -42,6 +45,8 @@ validate() { as_hermes bash -c 'cd ~/hermes && docker compose config --quiet'; }
 restore_and_fail() {
   cp -p "$COMPOSE.before-dashboard" "$COMPOSE"
   echo "ERROR: $1. Your compose file was put back as it was." >&2
+  # A failed recreate leaves the container stopped: bring it back up with the restored file.
+  recreate >&2 || echo "ERROR: Hermes didn't start again. In the VM, run: cd ~/hermes && docker compose up -d" >&2
   exit 1
 }
 # The legacy dashboard's environment block, commented out (kept as comments so the file stays readable).
@@ -62,6 +67,8 @@ case "$MODE" in
       printf '         ports:\n           - "127.0.0.1:%s:%s"\n' "$PORT" "$PORT" >&2
       exit 3
     fi
+    # The Webapp's config is set inside the running container, so start Hermes first if it is stopped.
+    in_container true >/dev/null 2>&1 || recreate || { echo "ERROR: Hermes isn't running and didn't start" >&2; exit 1; }
     cp -p "$COMPOSE" "$COMPOSE.before-dashboard"
     sed -E -i \
       -e 's~^    # ports:$~    ports:~' \
@@ -74,7 +81,7 @@ case "$MODE" in
       has_lan || sed -i "/^      - \"127\.0\.0\.1:9120:9120\"$/a\\
 $LAN_LINE" "$COMPOSE"
     else
-      sed -i "\\~^ *- \"$HERMES_IP:9120:9120\"$~d" "$COMPOSE"
+      sed -i "\\~^ *- \"$HERMES_IP:$LAN_PORT:9120\"$~d" "$COMPOSE"
     fi
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
     validate || restore_and_fail "the edited compose file isn't valid"
@@ -84,7 +91,7 @@ $LAN_LINE" "$COMPOSE"
       && in_container hermes config set webapp.enabled true || restore_and_fail "couldn't set the Webapp's config"
     recreate || restore_and_fail "Docker couldn't start Hermes with the Webapp published"
     echo "Enabled: the Webapp is published on the VM's 127.0.0.1:$PORT"
-    if [ "$HTTPS" = yes ]; then echo "Also published on $HERMES_IP:$PORT, which only the router may reach"; fi
+    if [ "$HTTPS" = yes ]; then echo "Also published on $HERMES_IP:$LAN_PORT, which only the router may reach"; fi
     ;;
 
   disable)
@@ -93,7 +100,7 @@ $LAN_LINE" "$COMPOSE"
     sed -E -i \
       -e 's~^    ports:$~    # ports:~' \
       -e 's~^      - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~    #   - "127.0.0.1:9120:9120"~' \
-      -e "\\~^ *- \"$HERMES_IP:9120:9120\"$~d" "$COMPOSE"
+      -e "\\~^ *- \"$HERMES_IP:$LAN_PORT:9120\"$~d" "$COMPOSE"
     if is_legacy; then sed -i "${LEGACY_OFF[@]}" "$COMPOSE"; fi
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
     validate || restore_and_fail "the edited compose file isn't valid"

@@ -201,8 +201,8 @@ from this Mac only, and Hermes's firewall accepts the Webapp's port from the rou
   for the router's address (800 days; `dashboard https` renews and re-trusts it). The Mac trusts that single certificate in your
   login keychain, not a certificate authority, so a stolen router key could impersonate only that address. `dashboard
   https` redoes just this step; `dashboard disable` stops Caddy on the router.
-- **What this adds to the router:** it was SSH-only inbound and now also accepts tcp 443 from the Mac, and runs a
-  reverse proxy. The proxy can reach only Hermes's port 9120. Prefer the tunnel only if you don't want that.
+- **What HTTPS adds to the router** (nothing if you leave it off): it is otherwise SSH-only inbound; with it on, it also
+  accepts tcp 443 from the Mac and runs a reverse proxy. The proxy can reach only Hermes's port 9121.
 - `health` still passes: the Webapp is published only on the VM's loopback and its router-facing address.
 - The tunnel is plain `ssh -L`, so anything you could do with `./hermes-vm.sh ssh -L ...` still works too.
 

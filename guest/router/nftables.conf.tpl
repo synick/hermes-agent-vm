@@ -9,7 +9,7 @@ define MAC        = @UPLINK_GW@
 define LAN_IP     = @VM_GW@
 define HERMES     = @HERMES_IP@
 define LLM_PORT   = @LLM_PORT@
-define DASH_PORT  = 9120   # the Hermes Webapp, reached only by the router's own HTTPS proxy (only if WEBAPP_HTTPS=yes)
+define DASH_PORT  = 9121   # the Hermes Webapp's router-facing port, reached only by the router's own HTTPS proxy (only if WEBAPP_HTTPS=yes)
 
 table inet router {
   set nonpublic4 {

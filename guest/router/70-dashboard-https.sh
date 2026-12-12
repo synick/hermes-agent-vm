@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 70-dashboard-https.sh - runs as root on the ROUTER VM (pushed by `hermes-vm.sh dashboard`).
 #   70-dashboard-https.sh enable    install Caddy, make a self-signed certificate for the router's uplink address, serve
-#                                   HTTPS there and proxy it to the Webapp in Hermes ($HERMES_IP:9120)
+#                                   HTTPS there and proxy it to the Webapp in Hermes ($HERMES_IP:9121)
 #   70-dashboard-https.sh disable   stop and disable Caddy (the certificate is kept)
 #   70-dashboard-https.sh status    prints "https=yes|no"
 # enable also re-renders and loads the router firewall (FW_FILES holds nftables.conf.tpl).
@@ -25,6 +25,7 @@ case "$MODE" in
   enable)
     if ! command -v caddy >/dev/null 2>&1; then
       log "Installing Caddy from Ubuntu's repositories"
+      apt-get update >/dev/null
       DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends caddy openssl >/dev/null
     fi
     install -d -m 0755 /etc/caddy
@@ -48,7 +49,7 @@ case "$MODE" in
 https://$ROUTER_WAN_IP {
 	bind $ROUTER_WAN_IP
 	tls $CRT $KEY
-	reverse_proxy $HERMES_IP:9120
+	reverse_proxy $HERMES_IP:9121
 }
 CADDY
     chmod 0644 /etc/caddy/Caddyfile
