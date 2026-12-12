@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs INSIDE the Hermes VM as root (copied in and removed by `hermes-vm.sh dashboard`).
 #   dashboard-guest.sh status    prints "enabled=yes|no listening=yes|no legacy=yes|no"
-#   dashboard-guest.sh enable    serve the Hermes Webapp on the VM's loopback only (127.0.0.1:9120) and recreate the container
+#   dashboard-guest.sh enable    serve the Hermes Webapp on the VM's loopback (127.0.0.1:9120) and, for the router's HTTPS proxy,
+#                                on the VM's private-network address (HERMES_IP env, firewalled to the router), and recreate the container
 #   dashboard-guest.sh disable   stop serving it
 # The Webapp is the browser version of Hermes Desktop, served by the gateway that already runs in the container. It is
 # on when webapp.enabled is true in the container's config.yaml, and it must bind 0.0.0.0 inside the container for
@@ -10,6 +11,7 @@
 # which an earlier version of this script enabled; `enable` replaces it.
 set -euo pipefail
 MODE=${1:?mode: status | enable | disable}
+HERMES_IP=${HERMES_IP:?HERMES_IP not set}
 COMPOSE=/home/hermes/hermes/compose.yaml
 PORT=9120
 HUID=$(id -u hermes)
@@ -21,6 +23,9 @@ in_container() { as_hermes docker exec -u hermes hermes "$@"; }
 PORT_ON='^      - "127\.0\.0\.1:9120:9120"$'
 LEGACY_ON='^      - "127\.0\.0\.1:9119:9119"$|^      HERMES_DASHBOARD: "1"$'
 is_enabled() { grep -qE '^    ports:$' "$COMPOSE" && grep -qE "$PORT_ON" "$COMPOSE"; }
+# The second published address, for the router's HTTPS proxy.
+LAN_LINE="      - \"$HERMES_IP:9120:9120\""
+has_lan() { grep -qxF "$LAN_LINE" "$COMPOSE"; }
 is_legacy() { grep -qE "$LEGACY_ON" "$COMPOSE"; }
 # Any HTTP answer through the published port means the Webapp is up (000 = nothing answered).
 is_listening() {
@@ -45,7 +50,7 @@ case "$MODE" in
     ;;
 
   enable)
-    if is_enabled && ! is_legacy; then echo "Already enabled in $COMPOSE"; exit 0; fi
+    if is_enabled && has_lan && ! is_legacy; then echo "Already enabled in $COMPOSE"; exit 0; fi
     # Only toggle what the build wrote (or what an earlier version of this script left). A hand-edited file may differ.
     if ! grep -qE '^    #? ?ports:$' "$COMPOSE" || ! grep -qE '^ +(# +)?- "127\.0\.0\.1:(9119|9120):(9119|9120)"$' "$COMPOSE"; then
       echo "ERROR: $COMPOSE doesn't have the dashboard's ports block." >&2
@@ -59,14 +64,17 @@ case "$MODE" in
       -e 's~^    #   - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~      - "127.0.0.1:9120:9120"~' \
       -e 's~^      - "127\.0\.0\.1:9119:9119"$~      - "127.0.0.1:9120:9120"~' "$COMPOSE"
     if is_legacy; then sed -i "${LEGACY_OFF[@]}" "$COMPOSE"; fi
+    # Also publish on the private-network address (the router's HTTPS proxy reaches it there; Hermes's firewall lets only the router in).
+    has_lan || sed -i "/^      - \"127\.0\.0\.1:9120:9120\"$/a\\
+$LAN_LINE" "$COMPOSE"
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
     validate || restore_and_fail "the edited compose file isn't valid"
-    is_enabled || restore_and_fail "the edit didn't produce the expected ports block"
+    is_enabled && has_lan || restore_and_fail "the edit didn't produce the expected ports block"
     # Serve the Webapp on every interface *inside* the container; the published port keeps it on the VM's loopback.
     in_container hermes config set webapp.host 0.0.0.0 && in_container hermes config set webapp.port "$PORT" \
       && in_container hermes config set webapp.enabled true || restore_and_fail "couldn't set the Webapp's config"
     recreate || restore_and_fail "Docker couldn't start Hermes with the Webapp published"
-    echo "Enabled: the Webapp is published on the VM's 127.0.0.1:$PORT"
+    echo "Enabled: the Webapp is published on the VM's 127.0.0.1:$PORT and $HERMES_IP:$PORT (the latter only the router may reach)"
     ;;
 
   disable)
@@ -74,7 +82,8 @@ case "$MODE" in
     cp -p "$COMPOSE" "$COMPOSE.before-dashboard"
     sed -E -i \
       -e 's~^    ports:$~    # ports:~' \
-      -e 's~^      - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~    #   - "127.0.0.1:9120:9120"~' "$COMPOSE"
+      -e 's~^      - "127\.0\.0\.1:(9119|9120):(9119|9120)"$~    #   - "127.0.0.1:9120:9120"~' \
+      -e "\\~^ *- \"$HERMES_IP:9120:9120\"$~d" "$COMPOSE"
     if is_legacy; then sed -i "${LEGACY_OFF[@]}" "$COMPOSE"; fi
     chown hermes:hermes "$COMPOSE"; chmod 0640 "$COMPOSE"
     validate || restore_and_fail "the edited compose file isn't valid"

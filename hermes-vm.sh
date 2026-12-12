@@ -68,8 +68,8 @@ ${B}Day to day${X}
   health         Security health check: hardening on both VMs, Hermes's container, the Mac side, isolation
   ssh            SSH into Hermes as the admin user (through the router)
   ssh-router     SSH into the router VM
-  dashboard      Open Hermes's Webapp (its browser UI): an SSH tunnel to a localhost port on this Mac, shown in your
-                 browser (Ctrl-C closes it). 'dashboard enable' / 'disable' switch it on or off in the VM, 'status'
+  dashboard      Open Hermes's Webapp (its browser UI) over HTTPS through the router VM (only this Mac can connect),
+                 or with 'dashboard tunnel' through an SSH tunnel to a localhost port (Ctrl-C closes it). 'dashboard enable' / 'disable' switch it on or off in the VM, 'status'
                  shows where it is; --port N picks the Mac-side port, --no-open skips the browser. (alias: webapp)
   setup-hermes   First run of Hermes (setup wizard), then start it
   verify         Isolation tests from inside Hermes (its own firewall on, then off)

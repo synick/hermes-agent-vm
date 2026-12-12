@@ -173,12 +173,15 @@ Hermes's size later, run `./hermes-vm.sh configure`; it applies at the next star
 
 Hermes's browser UI is the **Webapp**: the Hermes Desktop workspace (chat, agents, routines, library, files, terminal)
 served by the gateway that already runs in the container. (It replaces `hermes dashboard`, which Hermes now marks as
-deprecated.) It is never exposed to any network: it is published only on the VM's own loopback, and you reach it from
-the Mac through an SSH tunnel (via the router) that itself listens only on the Mac's loopback.
+deprecated.) It is never exposed to any network. You reach it over **HTTPS through the router VM**: Caddy on the router
+listens on the router's uplink address (port 443) and proxies to the Webapp in Hermes. The router's firewall accepts
+that port from this Mac only, and Hermes's firewall accepts the Webapp's port from the router only. The older **SSH
+tunnel** (to the VM's own loopback, listening only on the Mac's loopback) still works as `dashboard tunnel`.
 
 ```bash
-./hermes-vm.sh dashboard enable   # once: set a Webapp login, turn it on in Hermes, publish it on the VM's loopback, restart Hermes
-./hermes-vm.sh dashboard          # open the tunnel and show http://localhost:9120 in your browser; Ctrl-C closes it
+./hermes-vm.sh dashboard enable   # once: set a Webapp login, turn it on in Hermes, then set up HTTPS on the router (asks first)
+./hermes-vm.sh dashboard          # open https://<router uplink address> in your browser
+./hermes-vm.sh dashboard tunnel   # the SSH-tunnel route instead: http://localhost:9120; Ctrl-C closes it
 ```
 
 - **It asks for a login.** Inside the container the Webapp has to listen on every interface (so Docker's published
@@ -193,7 +196,13 @@ the Mac through an SSH tunnel (via the router) that itself listens only on the M
   answers, `dashboard` doesn't start a second one: it opens the browser again and exits, and the tunnel keeps running in
   its original tab. If something else holds the port it says what and stops; if the tunnel is there but not answering it
   tells you which process to close.
-- `health` still passes: the only published port is on the VM's loopback, which is exactly what it checks for.
+- **HTTPS details:** Caddy is installed on the router from Ubuntu's repositories. Its certificate is one self-signed leaf
+  for the router's address (800 days; `dashboard https` renews and re-trusts it). The Mac trusts that single certificate in your
+  login keychain, not a certificate authority, so a stolen router key could impersonate only that address. `dashboard
+  https` redoes just this step; `dashboard disable` stops Caddy on the router.
+- **What this adds to the router:** it was SSH-only inbound and now also accepts tcp 443 from the Mac, and runs a
+  reverse proxy. The proxy can reach only Hermes's port 9120. Prefer the tunnel only if you don't want that.
+- `health` still passes: the Webapp is published only on the VM's loopback and its router-facing address.
 - The tunnel is plain `ssh -L`, so anything you could do with `./hermes-vm.sh ssh -L ...` still works too.
 
 ## Network policy
