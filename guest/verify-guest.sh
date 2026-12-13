@@ -4,7 +4,7 @@
 # pass 2 flushes it so only the router VM stands in the way, then restores it.
 #   GW = the router VM (Hermes's gateway)   UPLINK_GW = the Mac, on the router's uplink network
 set -uo pipefail
-GW=${1:?gateway} PORT=${2:?port} MAC_IP=${3-} ROUTER=${4-} UPLINK_GW=${5-} MCP_PREFIX=${6-}
+GW=${1:?gateway} PORT=${2:?port} MAC_IP=${3-} ROUTER=${4-} UPLINK_GW=${5-} MCP_PREFIX=${6-} GIT_PATH=${7-}
 pass=0; fail=0
 
 result() { # result NAME EXPECT(open|blocked) GOT
@@ -21,7 +21,10 @@ http_status() { curl -s -o /dev/null -w '%{http_code}' -m 5 "$@"; }
 
 network_tests() {
   probe "Internet: https://github.com"            open    curl -sfI -m 5 https://github.com
-  probe "Ollama gateway: model list"              open    bash -c "curl -sf -m 5 http://$GW:$PORT/v1/models | grep -q '\"data\"'"
+  local llm_code
+  llm_code=$(http_status "http://$GW:$PORT/v1/models")
+  if [ "$llm_code" = "200" ] || [ "$llm_code" = "401" ]; then result "LLM gateway: /v1/models (HTTP $llm_code)" open open
+  else result "LLM gateway: /v1/models" open "blocked"; fi
   if [ "$(http_status -X POST "http://$GW:$PORT/api/pull" -d '{}')" = "403" ]; then result "Gateway refuses /api/pull" open open
   else result "Gateway refuses /api/pull" open "not 403"; fi
   if [ -n "$MCP_PREFIX" ]; then
@@ -43,10 +46,27 @@ network_tests() {
     if [ "$(http_status "http://$GW:$PORT/$MCP_PREFIX/admin")" = "403" ]; then result "Gateway refuses /$MCP_PREFIX/admin" open open
     else result "Gateway refuses /$MCP_PREFIX/admin" open "not 403"; fi
   fi
+  if [ -n "$GIT_PATH" ]; then
+    # Optional Git route (<prefix>/<owner>/<repo>). Like MCP, the authenticated request is sent once per run.
+    local base="http://$GW:$PORT/$GIT_PATH"
+    if [ -z "${GIT_PROBED:-}" ]; then
+      GIT_PROBED=1
+      code=$(http_status "$base.git/info/refs?service=git-upload-pack")
+      if [ "$code" = 200 ]; then result "Git route: the repository can be fetched" open open
+      else result "Git route: the repository can be fetched" open "HTTP $code"; fi
+    fi
+    # Refused by the gateway itself, so these never reach the Git server.
+    if [ "$(http_status "$base-other.git/info/refs?service=git-upload-pack")" = "403" ]; then result "Gateway refuses other repositories" open open
+    else result "Gateway refuses other repositories" open "not 403"; fi
+    if [ "$(http_status "http://$GW:$PORT/${GIT_PATH%%/*}/api/v1/version")" = "403" ]; then result "Gateway refuses the Git server's API" open open
+    else result "Gateway refuses the Git server's API" open "not 403"; fi
+  fi
+  probe "Router VM: Splash :8000"                 blocked tcp "$GW" 8000
   probe "Router VM: Ollama :11434"                blocked tcp "$GW" 11434
   probe "Router VM: SSH :22"                      blocked tcp "$GW" 22
   probe "Router VM: ping"                         blocked ping1 "$GW"
   if [ -n "$UPLINK_GW" ]; then
+    probe "Mac $UPLINK_GW (uplink): raw Splash :8000"  blocked tcp "$UPLINK_GW" 8000
     probe "Mac $UPLINK_GW (uplink): raw Ollama :11434" blocked tcp "$UPLINK_GW" 11434
     probe "Mac $UPLINK_GW (uplink): gateway direct"    blocked tcp "$UPLINK_GW" "$PORT"
     probe "Mac $UPLINK_GW (uplink): AirPlay :7000"     blocked tcp "$UPLINK_GW" 7000

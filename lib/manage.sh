@@ -88,8 +88,21 @@ EOS
 _hermes_model_get() { vm_sudo "ACTION=get; $(_hermes_model_script)" 2>/dev/null | tail -1 || true; }
 _hermes_model_set() { vm_sudo "ACTION=set MODEL=$(printf '%q' "$1"); $(_hermes_model_script)"; }
 
-# Chat models in the Mac's Ollama, one per line as NAME<tab>SIZE (embedding models left out).
-_ollama_models() {
+# Available models from Splash (:8000/v1/models) or Ollama, one per line as NAME<tab>SIZE.
+_llm_models() {
+  if [ "${LLM_UPSTREAM_PORT:-8000}" != "11434" ] && command -v curl >/dev/null; then
+    local auth_hdr="" key="" json=""
+    key="${SPLASH_API_KEY:-}"
+    if [ -z "$key" ] && [ -f "$HOME/.hermes/.env" ]; then
+      key=$(grep '^SPLASH_API_KEY=' "$HOME/.hermes/.env" 2>/dev/null | head -n1 | cut -d= -f2- || true)
+    fi
+    [ -n "$key" ] && auth_hdr="Authorization: Bearer $key"
+    json=$(curl -sf --max-time 2 ${auth_hdr:+-H "$auth_hdr"} "http://127.0.0.1:${LLM_UPSTREAM_PORT:-8000}/v1/models" 2>/dev/null || true)
+    if [ -n "$json" ] && command -v python3 >/dev/null; then
+      python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print("\n".join(m["id"]+"\tSplash" for m in d.get("data",[]) if "id" in m))' <<< "$json" 2>/dev/null || true
+      return 0
+    fi
+  fi
   command -v ollama >/dev/null || return 0
   ollama list 2>/dev/null | awk 'NR > 1 && tolower($1) !~ /embed/ {print $1 "\t" $3 " " $4}' || true
 }
@@ -98,8 +111,8 @@ _ollama_models() {
 # Hermes uses now as the default (Enter, or 30 seconds without an answer, keeps it). Without a terminal it keeps it.
 _choose_model() {
   local want=${1:-} cur list names name size i n ans
-  list=$(_ollama_models)
-  if [ -z "$list" ]; then warn "No models in 'ollama list' on this Mac; Hermes keeps its current model"; return 0; fi
+  list=$(_llm_models)
+  if [ -z "$list" ]; then warn "No models found on this Mac (Splash/Ollama); Hermes keeps its current model"; return 0; fi
   cur=$(_hermes_model_get); [ -n "$cur" ] || cur=$LLM_MODEL
   names=$(printf '%s\n' "$list" | cut -f1)
   n=$(printf '%s\n' "$names" | wc -l | tr -d ' ')
@@ -115,7 +128,7 @@ _choose_model() {
     done <<EOF
 $list
 EOF
-    printf '%s\n' "$names" | grep -qxF "$cur" || warn "The current model ($cur) isn't in 'ollama list' any more; pick one"
+    printf '%s\n' "$names" | grep -qxF "$cur" || warn "The current model ($cur) isn't listed on the host any more; pick one"
     while :; do
       ans=""
       read -r -t 30 -p "    Model number or name [Enter = $cur]: " ans || echo
@@ -126,7 +139,7 @@ EOF
       warn "'$want' isn't one of the models above"
     done
   elif ! printf '%s\n' "$names" | grep -qxF "$want"; then
-    die "'$want' isn't in 'ollama list' on this Mac. Pull it first: ollama pull $want"
+    die "'$want' isn't available on the host LLM server."
   fi
 
   if [ "$want" = "$cur" ]; then
@@ -254,6 +267,7 @@ cmd_status() {
   if launchctl print "gui/$(id -u)/$CADDY_AGENT_LABEL" 2>/dev/null | grep -q 'state = running'; then
     ok "Ollama gateway running on $UPLINK_GW:$LLM_PORT (Hermes uses $VM_GW:$LLM_PORT)"
     [ -z "${MCP_UPSTREAM_URL:-}" ] || ok "MCP upstream route on: /$MCP_UPSTREAM_PREFIX/mcp -> $MCP_UPSTREAM_URL"
+    [ -z "${GIT_UPSTREAM_URL:-}" ] || ok "Git route on: /$GIT_UPSTREAM_PREFIX/$GIT_UPSTREAM_REPO.git -> $GIT_UPSTREAM_URL"
   else
     info "Ollama gateway not serving yet (it starts once the router's network is up)"
   fi
@@ -301,7 +315,7 @@ _isolation_tests() {
   info "Pass 1 runs with Hermes's own firewall on. Pass 2 switches it off, so only the router VM stands"
   info "between Hermes and your network; Hermes's firewall is restored automatically afterwards."
   vm_scp "$REPO/guest/verify-guest.sh" /tmp/hermes-verify.sh || return 1
-  vm_sudo "bash /tmp/hermes-verify.sh '$VM_GW' '$LLM_PORT' '$mac_ip' '$router' '$UPLINK_GW' '${MCP_UPSTREAM_URL:+$MCP_UPSTREAM_PREFIX}'" || rc=$?
+  vm_sudo "bash /tmp/hermes-verify.sh '$VM_GW' '$LLM_PORT' '$mac_ip' '$router' '$UPLINK_GW' '${MCP_UPSTREAM_URL:+$MCP_UPSTREAM_PREFIX}' '${GIT_UPSTREAM_URL:+$GIT_UPSTREAM_PREFIX/$GIT_UPSTREAM_REPO}'" || rc=$?
   vm_ssh -o BatchMode=yes "rm -f /tmp/hermes-verify.sh" || true
 
   say "Mac firewall counters (blocked packets from the router's network)"
@@ -387,6 +401,11 @@ cmd_uninstall() {
   if keychain_has "$MCP_KEYCHAIN_ACCOUNT" && no_default "Delete the MCP upstream credential from your Keychain?"; then
     security delete-generic-password -s "$KEYCHAIN_SERVICE" -a "$MCP_KEYCHAIN_ACCOUNT" >/dev/null
     ok "MCP upstream credential deleted"
+  fi
+
+  if keychain_has "$GIT_KEYCHAIN_ACCOUNT" && no_default "Delete the Git credential from your Keychain?"; then
+    security delete-generic-password -s "$KEYCHAIN_SERVICE" -a "$GIT_KEYCHAIN_ACCOUNT" >/dev/null
+    ok "Git credential deleted"
   fi
 
   if [ -f "$SSH_KEY" ] && no_default "Delete the SSH key $SSH_KEY?"; then

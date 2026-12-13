@@ -71,7 +71,7 @@ reaches Fusion's NAT, and root inside Hermes can't change the router's rules.
 - An Apple Silicon Mac, macOS 14 or later
 - [VMware Fusion](https://www.vmware.com/products/desktop-hypervisor/workstation-and-fusion) 13 or later (free for personal use)
 - [Homebrew](https://brew.sh). The script offers to install Packer, Caddy, OpenSSL 3 and GnuPG.
-- [Ollama](https://ollama.com) with at least one model pulled (e.g. `ollama pull qwen3:14b`)
+- Splash (`splash serve` on `:8000/v1`, recommended; e.g. `unsloth/Qwen4-35B-A3B-GGUF:Q8_0`) or [Ollama](https://ollama.com) with at least one model pulled (e.g. `ollama pull qwen3:14b`)
 - About 70 GB of free disk space, and 3 GB of downloads for the Ubuntu ISO
 
 ## What it asks you
@@ -89,9 +89,10 @@ After that, you only choose a password and an SSH key passphrase.
 | Ubuntu version / existing ISO | `26.04.1`, or download it |
 | Hermes network (isolated) | first free `vmnetN`, `172.16.42.0/24` (router `.1`, Hermes `.10`) |
 | Router uplink (Fusion NAT) | next free `vmnetN`, `172.16.43.0/24` (Mac `.1`, router `.10`) |
-| Ollama gateway port | `11435` |
-| Model | first model in `ollama list` |
+| LLM gateway port | `11435` (proxies to `LLM_UPSTREAM_PORT`, default `8000` for Splash; `11434` for Ollama) |
+| Model | `unsloth/Qwen4-35B-A3B-GGUF:Q8_0` (Splash) or first model in `ollama list` |
 | Extra MCP upstream (optional) | off; see [Optional: one MCP upstream](#optional-one-mcp-upstream) |
+| Git repository (optional) | off; see [Optional: one Git repository](#optional-one-git-repository) |
 | VM admin password | **you choose it**: stored in your macOS Keychain |
 | SSH key passphrase | **you choose it**: stored in your macOS Keychain |
 
@@ -142,7 +143,7 @@ Without sudo it also installs a per-user LaunchAgent (`local.hermes-vm.caddy`) r
 | `./hermes-vm.sh build` | Stage 1: base Ubuntu install with Packer (asks before rebuilding an existing VM) |
 | `./hermes-vm.sh provision [hermes\|router]` | Stage 2: hardening, Docker, Hermes; resumes from the last finished step |
 | `./hermes-vm.sh lockdown` | Stage 3: wire Hermes behind the router, snapshot both, run `verify` |
-| `./hermes-vm.sh start` / `stop` / `status` | Run both VMs headless (router first); status of VMs, firewall and gateway. `start` then lists the models in `ollama list` and asks which one Hermes should use (Enter, or 30 s of no answer, keeps the current one; `HERMES_VM_MODEL=<name>` answers it up front) |
+| `./hermes-vm.sh start` / `stop` / `status` | Run both VMs headless (router first); status of VMs, firewall and gateway. `start` then lists available host models (Splash `/v1/models` or `ollama list`) and asks which one Hermes should use (Enter, or 30 s of no answer, keeps the current one; `HERMES_VM_MODEL=<name>` answers it up front) |
 | `./hermes-vm.sh model [NAME]` | Switch Hermes's model while it runs; restarts the Hermes container |
 | `./hermes-vm.sh update [TAG]` | Patch Ubuntu on the router and Hermes, update the Hermes image, then run `health`. Shows what's pending first and asks. Before changing anything it shuts both VMs down and snapshots them as `pre-update` (powered off, so no memory image of Hermes's secrets lands on the Mac). Each VM restarts only if its updates need it. If the health check fails, Hermes is powered off and you're offered the snapshot |
 | `./hermes-vm.sh update --os-only` / `--image-only [TAG]` | Only the Ubuntu half or only the image half (still snapshots and health-checks) |
@@ -182,8 +183,8 @@ from this Mac only, and Hermes's firewall accepts the Webapp's port from the rou
 ./hermes-vm.sh dashboard enable   # once: set a Webapp login, turn it on in Hermes (and set up HTTPS if you chose it)
 ./hermes-vm.sh dashboard          # HTTPS if set up, otherwise the SSH tunnel at http://localhost:9120 (Ctrl-C closes it)
 ./hermes-vm.sh dashboard tunnel   # always the SSH tunnel
-./hermes-vm.sh dashboard https    # turn HTTPS on later ('dashboard https off' turns it off again)
 ./hermes-vm.sh dashboard password # set or reset the username (default admin) and password, then restart Hermes
+./hermes-vm.sh dashboard https    # turn HTTPS on later ('dashboard https off' turns it off again)
 ```
 
 - **It asks for a login.** Inside the container the Webapp has to listen on every interface (so Docker's published
@@ -270,6 +271,28 @@ Hermes ──> http://172.16.42.1:11435/<name>/mcp ──> router (port forward)
   On macOS, Local Network privacy can cause the same symptom (a 502 from the gateway).
 - `verify` checks the route when it's on: it must get through (not 401, 403 or 502) and other paths under it must be 403.
 
+## Optional: one Git repository
+
+Off by default. If Hermes needs to keep files in one repository on your own Git server (Gitea, Forgejo and the like),
+the gateway can pass Git fetch and push for **that repository only**:
+
+```
+Hermes ──> http://172.16.42.1:11435/git/<owner>/<repo>.git ──> router ──> Caddy on the Mac ──> https://your-git-server
+```
+
+- **Set it up** with `./hermes-vm.sh configure` (the "Git repository" questions: server base URL, `owner/repo`, route
+  name, then `username:token`) and `./hermes-vm.sh host`. Use the printed address as the remote inside the VM, with no
+  credential. The credential stays in your login Keychain (account `git-upstream`) and the gateway's mode-600 Caddyfile.
+- **What it allows:** the three requests of Git's smart HTTP protocol (`info/refs`, `git-upload-pack`,
+  `git-receive-pack`) for that repository, each rewritten to a fixed path. The server's web pages, API, LFS and other
+  repositories return 403 at the gateway.
+- **Limit the account too.** A Gitea token's scopes don't narrow it to one repository, so make a separate user that is a
+  collaborator on this repository only. The gateway can't tell a force-push from a push: protect the branch on the
+  server if history must not be rewritten.
+- **Size:** the gateway refuses request bodies over 20 MB, so a push that large fails.
+- **Checks:** `host` asks for read and then write access once each, without pushing and without retrying. `verify`
+  checks that the repository can be fetched and that another repository and the API are refused.
+
 ## Verifying it yourself
 
 `./hermes-vm.sh verify` copies a test script into the VM and runs it **as root**, the worst case:
@@ -322,6 +345,8 @@ The build saves a [Lynis](https://cisofy.com/lynis/) report to `lynis-baseline.t
 - **Ollama's chat endpoint is still reachable.** A bug there is reachable from the VM. Keep Ollama updated.
 - **The optional MCP upstream widens the gateway.** With it on, the gateway also proxies one extra server, using a
   credential the VM can use but not read. See [Optional: one MCP upstream](#optional-one-mcp-upstream).
+- **The optional Git route gives the VM write access to one repository.** Treat what lands there as untrusted. See
+  [Optional: one Git repository](#optional-one-git-repository).
 - **A hypervisor escape** in VMware Fusion would bypass the VM layer. Keep Fusion updated.
 - **Shared admin account:** both VMs use the same admin username, password and SSH key. Only the Mac can log in
   to either (key-only SSH, filtered by both VMs' firewalls).
