@@ -15,6 +15,8 @@ export REPO
 . "$REPO/lib/configure.sh"
 # shellcheck source=lib/mcp-check.sh
 . "$REPO/lib/mcp-check.sh"
+# shellcheck source=lib/git-upstream.sh
+. "$REPO/lib/git-upstream.sh"
 # shellcheck source=lib/host.sh
 . "$REPO/lib/host.sh"
 # shellcheck source=lib/build.sh
