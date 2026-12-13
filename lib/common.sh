@@ -31,11 +31,13 @@ UBUNTU_GPG_FPR="843938DF228D22F7B3742BC0D94AA3F0EFE21092" # Ubuntu CD Image Auto
 # Every setting the wizard collects. Saved to $CONFIG_FILE (mode 600); the password is NOT one of them.
 # FUSION_VMNET/VM_SUBNET: the Hermes network (Hermes + the router's inside leg; the Mac is NOT on it). VM_GW is the
 # router's address there. UPLINK_*: the router's outside network (Fusion NAT), where the Mac is UPLINK_GW.
-CONFIG_VARS="VM_NAME VM_DIR CPUS MEMORY_GB DISK_GB ADMIN_USER TIMEZONE UBUNTU_VERSION ISO_PATH ISO_SHA256 FUSION_VMNET VM_SUBNET VM_GW HERMES_IP UPLINK_VMNET UPLINK_SUBNET UPLINK_GW UPLINK_NAT ROUTER_NAME ROUTER_DIR ROUTER_WAN_IP ROUTER_LAN_MAC LLM_PORT LLM_MODEL HERMES_TAG DNS_SERVERS HEADLESS MCP_UPSTREAM_URL MCP_UPSTREAM_PREFIX MCP_UPSTREAM_AUTH WEBAPP_HTTPS"
+CONFIG_VARS="VM_NAME VM_DIR CPUS MEMORY_GB DISK_GB ADMIN_USER TIMEZONE UBUNTU_VERSION ISO_PATH ISO_SHA256 FUSION_VMNET VM_SUBNET VM_GW HERMES_IP UPLINK_VMNET UPLINK_SUBNET UPLINK_GW UPLINK_NAT ROUTER_NAME ROUTER_DIR ROUTER_WAN_IP ROUTER_LAN_MAC LLM_PORT LLM_UPSTREAM_PORT LLM_MODEL HERMES_TAG DNS_SERVERS HEADLESS MCP_UPSTREAM_URL MCP_UPSTREAM_PREFIX MCP_UPSTREAM_AUTH WEBAPP_HTTPS GIT_UPSTREAM_URL GIT_UPSTREAM_REPO GIT_UPSTREAM_PREFIX"
 # WEBAPP_HTTPS=yes: the router VM serves the Hermes Webapp over HTTPS to the Mac (off by default; nothing is opened until yes).
 # Optional extra MCP upstream behind the gateway (off while MCP_UPSTREAM_URL is empty). Its credential is NOT in
 # the settings file: it lives in the Keychain under this account name, next to the admin password.
 MCP_KEYCHAIN_ACCOUNT="mcp-upstream"
+# Optional Git route to one repository (off while GIT_UPSTREAM_URL is empty). username:token, Keychain only.
+GIT_KEYCHAIN_ACCOUNT="git-upstream"
 
 # ---------- output ----------
 if [ -t 1 ]; then
@@ -71,6 +73,7 @@ load_config() {
   [ -f "$CONFIG_FILE" ] || die "No configuration yet. Run: ./hermes-vm.sh configure"
   # shellcheck disable=SC1090
   . "$CONFIG_FILE"
+  LLM_UPSTREAM_PORT="${LLM_UPSTREAM_PORT:-8000}"
   [ -n "${UPLINK_VMNET:-}" ] && [ -n "${ROUTER_NAME:-}" ] \
     || die "Your settings are from before the router VM was added. Run ./hermes-vm.sh configure, check the new
     network lines and press Enter; then: ./hermes-vm.sh build  (builds just the router) and ./hermes-vm.sh lockdown"

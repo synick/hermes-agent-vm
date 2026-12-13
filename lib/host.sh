@@ -13,7 +13,7 @@ cmd_host() {
 
   _host_fusion_networks
   _host_pf
-  _host_ollama_check
+  _host_llm_check
   _host_caddy
 }
 
@@ -129,13 +129,27 @@ _host_pf() {
   fi
 }
 
-_host_ollama_check() {
+_host_llm_check() {
+  local uport="${LLM_UPSTREAM_PORT:-8000}" listen
+  if [ "$uport" = "8000" ]; then
+    say "Splash"
+    listen=$(lsof -nP -iTCP:8000 -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' | sort -u | tr '\n' ' ' || true)
+    if [ -z "$listen" ]; then
+      warn "Splash isn't running (nothing listening on 8000). Start com.lukasz.splash or splash serve."
+    else
+      ok "Listening on $listen"
+    fi
+    if command -v ollama >/dev/null && [ -n "$(ollama ps 2>/dev/null | awk 'NR>1')" ]; then
+      warn "Ollama has models loaded in memory alongside Splash; run 'ollama stop <model>' to avoid memory contention."
+    fi
+    return
+  fi
+
   say "Ollama"
   if ! command -v ollama >/dev/null; then
     warn "Not installed. Hermes needs a model; install Ollama, pull $LLM_MODEL, then run ./hermes-vm.sh host again."
     return
   fi
-  local listen
   listen=$(lsof -nP -iTCP:11434 -sTCP:LISTEN 2>/dev/null | awk 'NR>1 {print $9}' | sort -u | tr '\n' ' ' || true)
   if [ -z "$listen" ]; then
     warn "Ollama isn't running (nothing listening on 11434). Start the Ollama app."
@@ -190,13 +204,17 @@ _mcp_upstream_block() {
 }
 
 _host_caddy() {
-  say "Ollama gateway (Caddy on $UPLINK_GW:$LLM_PORT, reached by Hermes through the router)"
+  LLM_UPSTREAM_PORT="${LLM_UPSTREAM_PORT:-8000}"
+  export LLM_UPSTREAM_PORT
+  say "LLM gateway (Caddy on $UPLINK_GW:$LLM_PORT -> 127.0.0.1:$LLM_UPSTREAM_PORT, reached by Hermes through the router)"
   local caddy uid
   caddy=$(command -v caddy) || die "caddy not found (brew install caddy)"
   export CADDY_BIN="$caddy"
   mkdir -p "$LOG_DIR"
   MCP_UPSTREAM_BLOCK=$(_mcp_upstream_block) || exit 1
   export MCP_UPSTREAM_BLOCK
+  GIT_UPSTREAM_BLOCK=$(_git_upstream_block) || exit 1
+  export GIT_UPSTREAM_BLOCK
   ( umask 077; render "$REPO/host/Caddyfile.tpl" "$CONFIG_DIR/Caddyfile" )
   chmod 600 "$CONFIG_DIR/Caddyfile"
   "$caddy" validate --config "$CONFIG_DIR/Caddyfile" --adapter caddyfile >/dev/null 2>&1 \
@@ -215,6 +233,16 @@ _host_caddy() {
       mcp_check_gateway || true   # one request, no retry; it only warns, so the rest of the setup carries on
     else
       warn "MCP upstream is configured but its route was not rendered (see above), so it is off until the credential is fixed."
+    fi
+  fi
+  if [ -n "${GIT_UPSTREAM_URL:-}" ]; then
+    if grep -q '@git_upload' "$CONFIG_DIR/Caddyfile"; then
+      ok "Git route on: $(git_remote_url) -> $GIT_UPSTREAM_URL/$GIT_UPSTREAM_REPO"
+      info "In the VM, use that address as the remote, with no credential."
+      info "If a firewall app such as Little Snitch is installed, allow Caddy to reach ${GIT_UPSTREAM_URL#*://}."
+      git_check_gateway || true
+    else
+      warn "A Git repository is configured but its route was not rendered (see above)."
     fi
   fi
 }

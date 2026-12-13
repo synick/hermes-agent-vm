@@ -16,7 +16,11 @@ _next_free_vmnet() { # _next_free_vmnet [vmnetN to skip]
   echo "vmnet$((n + 1))"
 }
 
-_first_ollama_model() {
+_first_llm_model() {
+  if [ "${LLM_UPSTREAM_PORT:-8000}" = "8000" ] && command -v splash >/dev/null; then
+    echo "unsloth/Qwen4-35B-A3B-GGUF:Q8_0"
+    return
+  fi
   command -v ollama >/dev/null || return 0
   ollama list 2>/dev/null | awk 'NR==2 {print $1}' || true
 }
@@ -56,8 +60,8 @@ _bad_subnet() { # _bad_subnet VALUE VMNET OTHER_SUBNET
   _subnet_conflict "$1" "$2" && { echo "Subnet: $1/24 is already in use on this Mac or by another Fusion network"; return 0; }
   return 1
 }
-_bad_port()   { _valid_int "$1" 1024 65535 && [ "$1" != 11434 ] && return 1; echo "Gateway port: pick a free port from 1024 to 65535 (not 11434, Ollama's own)"; }
-_bad_model()  { [ -n "$1" ] && return 1; echo "Model: no Ollama model found. Pull one (e.g. ollama pull qwen3:14b) or type its name"; }
+_bad_port()   { _valid_int "$1" 1024 65535 && [ "$1" != 11434 ] && [ "$1" != "${LLM_UPSTREAM_PORT:-8000}" ] && return 1; echo "Gateway port: pick a free port from 1024 to 65535 (not 8000 or 11434)"; }
+_bad_model()  { [ -n "$1" ] && return 1; echo "Model: enter a model name (e.g. unsloth/Qwen4-35B-A3B-GGUF:Q8_0) or pull one in Ollama"; }
 
 _bad_mcp_url() { # optional; https:// (or http://) host[:port] only, no path, no credentials
   [ -z "$1" ] && return 1
@@ -70,6 +74,11 @@ _bad_mcp_prefix() {
   return 1
 }
 _bad_mcp_auth() { case "$1" in none|basic|bearer) return 1 ;; esac; echo "MCP credential type: none, basic or bearer"; }
+
+_bad_git_repo() {
+  [[ "$1" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && [[ "$1" != *.git ]] && return 1
+  echo "Git repository: use the form owner/repo (no .git, no slashes beyond that one)"
+}
 
 _config_problems() { # prints one line per invalid setting; prints nothing if all is well
   _bad_name "$VM_NAME" || true
@@ -88,6 +97,11 @@ _config_problems() { # prints one line per invalid setting; prints nothing if al
     _bad_mcp_url "$MCP_UPSTREAM_URL" || true
     _bad_mcp_prefix "$MCP_UPSTREAM_PREFIX" || true
     _bad_mcp_auth "$MCP_UPSTREAM_AUTH" || true
+  fi
+  if [ -n "$GIT_UPSTREAM_URL" ]; then
+    if _bad_mcp_url "$GIT_UPSTREAM_URL" >/dev/null; then echo "Git server URL: use https://host or https://host:port (no path, no user:password)"; fi
+    _bad_git_repo "$GIT_UPSTREAM_REPO" || true
+    _bad_mcp_prefix "$GIT_UPSTREAM_PREFIX" || true
   fi
 }
 
@@ -122,8 +136,9 @@ _config_fill_defaults() { # keep anything already saved; fill the rest with defa
   UPLINK_SUBNET="${UPLINK_SUBNET:-172.16.43.0}"
   ROUTER_LAN_MAC="${ROUTER_LAN_MAC:-$(_random_vmware_mac)}"
   LLM_PORT="${LLM_PORT:-11435}"
+  LLM_UPSTREAM_PORT="${LLM_UPSTREAM_PORT:-8000}"
   DNS_SERVERS="${DNS_SERVERS:-1.1.1.1 9.9.9.9}"
-  LLM_MODEL="${LLM_MODEL:-$(_first_ollama_model)}"
+  LLM_MODEL="${LLM_MODEL:-$(_first_llm_model)}"
   HERMES_TAG="${HERMES_TAG:-latest}"
   HEADLESS="${HEADLESS:-false}"
   ISO_SHA256="${ISO_SHA256:-}"
@@ -131,7 +146,19 @@ _config_fill_defaults() { # keep anything already saved; fill the rest with defa
   MCP_UPSTREAM_PREFIX="${MCP_UPSTREAM_PREFIX:-upstream}"
   MCP_UPSTREAM_AUTH="${MCP_UPSTREAM_AUTH:-none}"
   WEBAPP_HTTPS="${WEBAPP_HTTPS:-no}"
+  GIT_UPSTREAM_URL="${GIT_UPSTREAM_URL:-}"
+  GIT_UPSTREAM_REPO="${GIT_UPSTREAM_REPO:-}"
+  GIT_UPSTREAM_PREFIX="${GIT_UPSTREAM_PREFIX:-git}"
   _config_derive
+}
+
+_config_show_git() {
+  if [ -z "$GIT_UPSTREAM_URL" ]; then
+    echo "      Off"
+  else
+    echo "      Repository        $GIT_UPSTREAM_URL/$GIT_UPSTREAM_REPO (username:token kept in the Keychain)"
+    echo "      Remote in the VM  $(git_remote_url)"
+  fi
 }
 
 _config_show_mcp() {
@@ -171,6 +198,8 @@ _config_show() {
       $([ "${WEBAPP_HTTPS:-no}" = yes ] && echo "On: the router VM serves Hermes's browser UI over HTTPS to this Mac only" || echo "Off: the browser UI is reached through an SSH tunnel; the router opens no extra port")
     ${B}Extra MCP upstream${X}  (optional)
 $(_config_show_mcp)
+    ${B}Git repository${X}  (optional)
+$(_config_show_git)
 EOF
 }
 
@@ -218,11 +247,11 @@ _config_edit() {
   _ask_valid VM_SUBNET "Hermes network subnet (x.y.z.0)" _bad_subnet "$FUSION_VMNET" "$UPLINK_SUBNET"
   _ask_valid UPLINK_VMNET "Router uplink (Fusion network name)" _bad_vmnet "$FUSION_VMNET"
   _ask_valid UPLINK_SUBNET "Router uplink subnet (x.y.z.0)" _bad_subnet "$UPLINK_VMNET" "$VM_SUBNET"
-  _ask_valid LLM_PORT "Ollama gateway port on the Mac" _bad_port
+  _ask_valid LLM_PORT "LLM gateway port on the Mac" _bad_port
   ask DNS_SERVERS "Public DNS servers for the VM" "$DNS_SERVERS"
 
   echo; info "${B}Hermes${X}"
-  _ask_valid LLM_MODEL "Ollama model for Hermes" _bad_model
+  _ask_valid LLM_MODEL "LLM model for Hermes" _bad_model
   ask HERMES_TAG "Hermes image tag" "$HERMES_TAG"
 
   echo; info "${B}Extra MCP upstream${X}  (optional)"
@@ -247,6 +276,19 @@ _config_edit() {
   local show_https="y/N"; [ "${WEBAPP_HTTPS:-no}" = yes ] && show_https="Y/n"
   local a_https=""; read -r -p "    Serve the Webapp over HTTPS through the router? [$show_https]: " a_https || true
   case "$a_https" in [yY]*) WEBAPP_HTTPS=yes ;; [nN]*) WEBAPP_HTTPS=no ;; esac
+
+  echo; info "${B}Git repository${X}  (optional)"
+  info "${D}Lets Hermes fetch and push ONE repository on your Git server through the Mac's gateway, which adds the${X}"
+  info "${D}credential. Leave blank for none; type - to turn it off.${X}"
+  while :; do
+    ask GIT_UPSTREAM_URL "Git server base URL (https://host[:port])" "$GIT_UPSTREAM_URL"
+    [ "$GIT_UPSTREAM_URL" = "-" ] && GIT_UPSTREAM_URL=""
+    if _bad_mcp_url "$GIT_UPSTREAM_URL" >/dev/null; then warn "Use https://host or https://host:port (no path, no user:password)"; GIT_UPSTREAM_URL=""; else break; fi
+  done
+  if [ -n "$GIT_UPSTREAM_URL" ]; then
+    _ask_valid GIT_UPSTREAM_REPO "Repository (owner/repo)" _bad_git_repo
+    _ask_valid GIT_UPSTREAM_PREFIX "Route name on the gateway" _bad_mcp_prefix
+  fi
   _config_derive
 }
 
@@ -287,6 +329,7 @@ cmd_configure() {
 
   _configure_password
   _configure_mcp_credential
+  _configure_git_credential
   _configure_ssh_key
   ok "Configuration complete"
 }
@@ -332,6 +375,25 @@ _configure_mcp_credential() {
     warn "Keychain didn't accept that; try again"
   done
   ok "Credential stored in your login Keychain (service \"$KEYCHAIN_SERVICE\", account \"$MCP_KEYCHAIN_ACCOUNT\")"
+}
+
+_configure_git_credential() {
+  [ -n "$GIT_UPSTREAM_URL" ] || return 0
+  echo; info "${B}Git credential${X}"
+  if keychain_has "$GIT_KEYCHAIN_ACCOUNT"; then
+    if ! no_default "A Git credential is already in your Keychain. Replace it?"; then
+      ok "Keeping the existing Keychain credential"
+      return
+    fi
+  fi
+  info "Enter it as username:token. Best: a separate user that can access only $GIT_UPSTREAM_REPO."
+  info "macOS will ask for it twice and store it in your login Keychain. It is never written to $CONFIG_FILE."
+  while :; do
+    security add-generic-password -U -s "$KEYCHAIN_SERVICE" -a "$GIT_KEYCHAIN_ACCOUNT" \
+      -l "hermes-vm Git credential" -w && break
+    warn "Keychain didn't accept that; try again"
+  done
+  ok "Credential stored in your login Keychain (service \"$KEYCHAIN_SERVICE\", account \"$GIT_KEYCHAIN_ACCOUNT\")"
 }
 
 _configure_ssh_key() {

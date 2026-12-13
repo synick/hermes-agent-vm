@@ -1,10 +1,10 @@
 # Reference config for Hermes in this VM. The setup wizard writes the real one into the hermes-data volume;
 # make sure its model block ends up equivalent to this.
 model:
-  default: "@LLM_MODEL@"            # must match `ollama list` on the Mac
+  default: "@LLM_MODEL@"
   provider: custom
-  base_url: "http://@VM_GW@:@LLM_PORT@/v1"   # Caddy gateway on the Mac, never raw Ollama
-  api_key: "no-key"
+  base_url: "http://@VM_GW@:@LLM_PORT@/v1"   # Caddy gateway on the Mac (proxies to Splash :8000 or Ollama :11434)
+  key_env: "SPLASH_API_KEY"
   context_length: 65536
 
 terminal:

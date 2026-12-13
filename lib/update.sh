@@ -282,7 +282,7 @@ _pre_update_snapshot() {
   _snapshot hermes pre-update
   ok "Snapshots taken: 'pre-update' on both VMs (./hermes-vm.sh update --revert)"
   # Come back on the same model without asking again.
-  if [ -n "$model" ] && _ollama_models | cut -f1 | grep -qxF "$model"; then HERMES_VM_MODEL=$model cmd_start
+  if [ -n "$model" ] && _llm_models | cut -f1 | grep -qxF "$model"; then HERMES_VM_MODEL=$model cmd_start
   else cmd_start; fi
 }
 

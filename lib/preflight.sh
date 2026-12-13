@@ -33,10 +33,12 @@ _preflight_checks() {
   fi
   [ -n "$quiet" ] || ok "Packer, Caddy, OpenSSL 3 and GnuPG available"
 
-  if ! command -v ollama >/dev/null; then
-    warn "Ollama isn't installed. Hermes in the VM uses your Mac's Ollama for its model: https://ollama.com/download"
-  else
+  if command -v splash >/dev/null; then
+    [ -n "$quiet" ] || ok "Splash installed"
+  elif command -v ollama >/dev/null; then
     [ -n "$quiet" ] || ok "Ollama installed"
+  else
+    warn "Neither Splash nor Ollama is installed. Hermes in the VM uses your Mac's LLM server."
   fi
 }
 
